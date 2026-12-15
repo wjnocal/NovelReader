@@ -11,9 +11,11 @@ public final class OnlinePageExtractor {
         String titleSelector = source == null ? "" : plainSelector(source.chapter.title);
         String contentSelector = source == null ? "" : plainSelector(source.chapter.content);
         String filterPattern = source == null ? "" : source.chapter.filterTxt;
+        String filterTags = source != null && "hetushu".equals(source.id) ? source.chapter.filterTag : "";
         return "(function(){try{" +
                 "const customTitle=" + JSONObject.quote(titleSelector) + ";" +
                 "const customContent=" + JSONObject.quote(contentSelector) + ";" +
+                "const filterTags=" + JSONObject.quote(filterTags) + ";" +
                 "const filterPattern=" + JSONObject.quote(filterPattern == null ? "" : filterPattern) + ";" +
                 "const one=(s)=>{try{return s?document.querySelector(s):null}catch(e){return null}};" +
                 "const clean=(v)=>(v||'').replace(/\\r/g,'').replace(/[ \\t]+\\n/g,'\\n').replace(/\\n[ \\t]+/g,'\\n').replace(/\\n{3,}/g,'\\n\\n').trim();" +
@@ -26,6 +28,7 @@ public final class OnlinePageExtractor {
                 "for(const s of selectors){if(!s)continue;let list=[];try{list=[...document.querySelectorAll(s)]}catch(e){}for(const e of list){if(seen.has(e))continue;seen.add(e);const t=clean(e.innerText);if(t.length<40)continue;const links=clean([...e.querySelectorAll('a')].map(a=>a.innerText).join('')).length;const score=t.length-links*2+(t.match(/\\n/g)||[]).length*20;if(score>bestScore){best=e;bestScore=score}}}" +
                 "if(!best){best=document.body}" +
                 "const clone=best.cloneNode(true);clone.querySelectorAll('script,style,noscript,iframe,form,button,nav,.bottem2,.read-page,.page_chapter,.ads,.ad').forEach(e=>e.remove());" +
+                "if(filterTags)clone.querySelectorAll(filterTags).forEach(e=>e.remove());" +
                 "let content=clean(paragraphs(domText(clone)));" +
                 "if(filterPattern){try{content=clean(content.replace(new RegExp(filterPattern,'g'),''))}catch(e){}}" +
                 "const ad=/^(请记住|最新网址|手机用户|本章未完|一秒记住|天才一秒记住|喜欢本书|加入书签|投推荐票|返回目录|上一章|下一章|上一页|下一页).{0,80}$/;content=clean(paragraphs(content.split('\\n').filter(x=>!ad.test(clean(x))).join('\\n')));" +

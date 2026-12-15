@@ -2,7 +2,7 @@
 <network-security-config>
     <base-config cleartextTrafficPermitted="false" />
     <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="true">xbiqugu.la</domain>
+        <domain includeSubdomains="true">ibiqugu.net</domain>
         <domain includeSubdomains="true">mcxs.la</domain>
         <domain includeSubdomains="true">99wx.info</domain>
         <domain includeSubdomains="true">xbiquwk.com</domain>

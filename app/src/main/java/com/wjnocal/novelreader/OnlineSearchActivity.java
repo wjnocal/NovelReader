@@ -12,8 +12,6 @@ import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -38,6 +36,8 @@ import androidx.core.view.WindowInsetsCompat;
 import com.wjnocal.novelreader.online.OnlineBookClient;
 import com.wjnocal.novelreader.online.OnlineBookResult;
 import com.wjnocal.novelreader.online.OnlineBookSource;
+import com.wjnocal.novelreader.online.OnlineBookUpdates;
+import com.wjnocal.novelreader.online.OnlineDownloadCancelToken;
 import com.wjnocal.novelreader.online.OnlineDownloadService;
 import com.wjnocal.novelreader.online.OnlineSourceRepository;
 import com.wjnocal.novelreader.ui.ReaderActivity;
@@ -52,6 +52,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 
 public class OnlineSearchActivity extends AppCompatActivity {
     private static final int COLOR_PAGE = 0xFFF4F0EA;
@@ -66,9 +67,15 @@ public class OnlineSearchActivity extends AppCompatActivity {
     private static final int COLOR_DISABLED = 0xFF9A928B;
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
-    private final Handler uiHandler = new Handler(Looper.getMainLooper());
+    private final ExecutorService detailExecutor = Executors.newFixedThreadPool(3);
+    private final ExecutorService updateExecutor = Executors.newFixedThreadPool(3);
+    private OnlineDownloadCancelToken updateToken;
+    private OnlineDownloadCancelToken detailToken;
+    private OnlineBookClient bookClient;
     private final List<OnlineBookSource> allSources = new ArrayList<>();
     private final Map<String, CheckBox> sourceChecks = new LinkedHashMap<>();
+    private final Map<String, ResultGroup> resultGroups = new LinkedHashMap<>();
+    private boolean keepResultOrder;
 
     private EditText keywordInput;
     private RadioGroup searchModeGroup;
@@ -76,7 +83,6 @@ public class OnlineSearchActivity extends AppCompatActivity {
     private RadioButton urlModeButton;
     private RadioGroup formatGroup;
     private RadioButton txtFormatButton;
-    private ProgressBar searchProgress;
     private TextView progressText;
     private LinearLayout sourceList;
     private LinearLayout resultList;
@@ -114,8 +120,8 @@ public class OnlineSearchActivity extends AppCompatActivity {
             }
 
             @Override
-            public void onDownloadFinished(long bookId) {
-                runOnUiThread(() -> showDownloadFinished(bookId));
+            public void onDownloadFinished(long bookId, int updatedChapters) {
+                runOnUiThread(() -> showDownloadFinished(bookId, updatedChapters));
             }
 
             @Override
@@ -152,8 +158,19 @@ public class OnlineSearchActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        if (updateToken != null) updateToken.cancel();
+        updateExecutor.shutdownNow();
+        if (detailToken != null) detailToken.cancel();
+        detailExecutor.shutdownNow();
+        executor.shutdownNow();
         super.onDestroy();
-        executor.shutdown();
+    }
+
+    @Override
+    public void onUserInteraction() {
+        super.onUserInteraction();
+        // Once the user starts browsing, keep existing rows under their fingers.
+        if (!resultGroups.isEmpty()) keepResultOrder = true;
     }
 
     private View createContentView() {
@@ -254,13 +271,6 @@ public class OnlineSearchActivity extends AppCompatActivity {
         actionParams.setMargins(0, dpToPx(12), 0, 0);
         controls.addView(actionRow, actionParams);
 
-        searchProgress = new ProgressBar(this);
-        searchProgress.setIndeterminate(true);
-        searchProgress.setVisibility(View.GONE);
-        controls.addView(searchProgress, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                dpToPx(32)
-        ));
         progressText = new TextView(this);
         progressText.setTextColor(COLOR_MUTED);
         progressText.setTextSize(14f);
@@ -335,7 +345,10 @@ public class OnlineSearchActivity extends AppCompatActivity {
         executor.execute(() -> {
             try {
                 List<OnlineBookSource> sources = new OnlineSourceRepository(this).loadAllSources();
+                OnlineBookClient client = new OnlineBookClient(this);
                 runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    bookClient = client;
                     allSources.clear();
                     allSources.addAll(sources);
                     renderSourceList();
@@ -359,7 +372,7 @@ public class OnlineSearchActivity extends AppCompatActivity {
             check.setText(source.name + " · " + sourceStateText(source));
             check.setTextColor(source.enabled ? COLOR_TEXT : COLOR_DISABLED);
             check.setTextSize(15f);
-            check.setChecked(source.enabled);
+            check.setChecked(source.enabled && source.defaultSelected);
             check.setEnabled(source.enabled);
             check.setButtonTintList(controlTint());
             sourceChecks.put(source.id, check);
@@ -394,7 +407,7 @@ public class OnlineSearchActivity extends AppCompatActivity {
         if (source.search.disabled || source.search.result == null || source.search.result.trim().isEmpty()) {
             return "仅网址下载" + proxy;
         }
-        return "可搜索" + proxy;
+        return "可搜索" + proxy + (source.mayRequireVerification ? " · 可能需验证" : "");
     }
 
     private void openSourceInBrowser(OnlineBookSource source) {
@@ -437,27 +450,58 @@ public class OnlineSearchActivity extends AppCompatActivity {
             Toast.makeText(this, "请选择至少一个可搜索书源", Toast.LENGTH_SHORT).show();
             return;
         }
-        setBusy(true, "准备搜索...");
+        if (updateToken != null) updateToken.cancel();
+        OnlineDownloadCancelToken token = new OnlineDownloadCancelToken();
+        updateToken = token;
+        resultGroups.clear();
+        keepResultOrder = false;
         resultList.removeAllViews();
+        showSearchProgress(0, selectedSources.size());
         executor.execute(() -> {
             try {
-                List<OnlineBookResult> results = new OnlineBookClient(this).search(keyword, selectedSources,
-                        (message, completed, total) -> runOnUiThread(() -> {
-                            progressText.setText(message + "  " + completed + "/" + total);
-                        }));
-                List<ResultGroup> groups = mergeResults(keyword, results);
-                runOnUiThread(() -> {
-                    setBusy(false, "");
-                    renderResults(groups);
-                    scrollToResults();
-                });
+                OnlineBookUpdates updates = new OnlineBookUpdates(this, bookClient);
+                bookClient.search(keyword, selectedSources,
+                        (results, completed, total) -> {
+                            // Normalize and score only this source's rows, off the UI thread.
+                            List<RankedVersion> batch = new ArrayList<>(results.size());
+                            for (OnlineBookResult result : results) {
+                                batch.add(new RankedVersion(result, normalizeTitle(result.bookName),
+                                        scoreResult(keyword, result), updates.mayMatch(result)));
+                            }
+                            runOnUiThread(() -> {
+                                if (token.isCancelled() || isFinishing() || isDestroyed()) return;
+                                showSearchProgress(completed, total);
+                                if (!batch.isEmpty()) mergeResults(batch, updates, token);
+                            });
+                        });
+                runOnUiThread(() -> finishSearch(null));
             } catch (Exception e) {
-                runOnUiThread(() -> {
-                    setBusy(false, "");
-                    Toast.makeText(this, "搜索失败：" + e.getMessage(), Toast.LENGTH_LONG).show();
-                });
+                runOnUiThread(() -> finishSearch(e));
             }
         });
+    }
+
+    private void showSearchProgress(int completed, int total) {
+        if (completed == 0) {
+            searchButton.setEnabled(false);
+            searchButton.setAlpha(0.55f);
+            searchButton.setText("搜索中");
+        }
+        resultSectionLabel.setText("搜索结果 · 已搜 " + completed + "/" + total + " 个书源");
+    }
+
+    private void finishSearch(Exception error) {
+        if (isFinishing() || isDestroyed()) return;
+        searchButton.setEnabled(true);
+        searchButton.setAlpha(1f);
+        searchButton.setText("开始");
+        resultSectionLabel.setText("搜索结果 · " + resultGroups.size() + " 本");
+        if (error != null) {
+            Toast.makeText(this, "搜索失败：" + error.getMessage(), Toast.LENGTH_LONG).show();
+        } else if (resultGroups.isEmpty()) {
+            resultList.addView(messageText("没有搜索结果"));
+            scrollToResults();
+        }
     }
 
     private Set<String> selectedSearchSourceIds() {
@@ -488,43 +532,74 @@ public class OnlineSearchActivity extends AppCompatActivity {
                 && !source.search.result.trim().isEmpty();
     }
 
-    private List<ResultGroup> mergeResults(String keyword, List<OnlineBookResult> results) {
-        Map<String, ResultGroup> grouped = new LinkedHashMap<>();
-        for (OnlineBookResult result : results) {
-            String key = normalizeTitle(result.bookName);
-            ResultGroup group = grouped.get(key);
+    private void mergeResults(List<RankedVersion> results, OnlineBookUpdates updates, OnlineDownloadCancelToken token) {
+        boolean firstBatch = resultGroups.isEmpty();
+        List<ResultGroup> added = new ArrayList<>();
+        Set<ResultGroup> changed = new HashSet<>();
+        for (RankedVersion version : results) {
+            ResultGroup group = resultGroups.get(version.titleKey);
             if (group == null) {
-                group = new ResultGroup();
-                group.title = OnlineBookResult.clean(result.bookName);
-                grouped.put(key, group);
+                group = new ResultGroup(OnlineBookResult.clean(version.result.bookName), resultRow(""));
+                configureResultRow(group);
+                resultGroups.put(version.titleKey, group);
+                added.add(group);
             }
-            group.versions.add(result);
+            group.versions.add(version);
+            if (version.mayUpdate) checkForUpdates(group, version.result, updates, token);
+            group.bestScore = Math.max(group.bestScore, version.score);
+            if (group.openVersions != null) group.openVersions.accept(version.result);
+            changed.add(group);
         }
-        List<ResultGroup> groups = new ArrayList<>(grouped.values());
-        for (ResultGroup group : groups) {
-            group.versions.sort(Comparator
-                    .comparingInt((OnlineBookResult result) -> scoreResult(keyword, result))
-                    .reversed()
-                    .thenComparing(result -> OnlineBookResult.clean(result.sourceName)));
-            group.relevanceScore = scoreGroup(keyword, group);
-        }
-        groups.sort(Comparator
-                .comparingInt((ResultGroup group) -> group.relevanceScore)
-                .reversed()
+        for (ResultGroup group : changed) group.refreshRow();
+
+        // Rank all matches until the first interaction, then append only newly found titles.
+        List<ResultGroup> ranked = keepResultOrder ? added : new ArrayList<>(resultGroups.values());
+        ranked.sort(Comparator.comparingInt(ResultGroup::relevanceScore).reversed()
                 .thenComparing(group -> group.title));
-        return groups;
+        int index = keepResultOrder ? resultList.getChildCount() : 0;
+        for (ResultGroup group : ranked) {
+            if (resultList.getChildAt(index) != group.row) {
+                if (group.row.getParent() != null) resultList.removeView(group.row);
+                resultList.addView(group.row, index);
+            }
+            index++;
+        }
+        if (firstBatch) scrollToResults();
+    }
+
+    private void checkForUpdates(ResultGroup group, OnlineBookResult result, OnlineBookUpdates updates,
+                                 OnlineDownloadCancelToken token) {
+        for (OnlineBookSource source : allSources) {
+            if (!source.id.equals(result.sourceId)) continue;
+            String author = result.author;
+            group.checking++;
+            updateExecutor.execute(() -> {
+                if (token.isCancelled()) return;
+                int added;
+                try {
+                    added = updates.check(source, result.bookName, author, result.url, token);
+                } catch (Exception unavailable) {
+                    added = OnlineBookUpdates.UNALIGNED;
+                }
+                int outcome = added;
+                runOnUiThread(() -> {
+                    if (token.isCancelled() || isDestroyed()) return;
+                    group.checking--;
+                    if (outcome >= 0) {
+                        group.checked = true;
+                        group.appended += outcome;
+                    } else if (outcome == OnlineBookUpdates.UNALIGNED) {
+                        group.checkFailed = true;
+                    }
+                    group.refreshRow();
+                });
+            });
+            break;
+        }
     }
 
     private String normalizeTitle(String title) {
         return OnlineBookResult.clean(title).replaceAll("\\s+", "").toLowerCase(Locale.US);
-    }
-
-    private int scoreGroup(String keyword, ResultGroup group) {
-        int best = 0;
-        for (OnlineBookResult version : group.versions) {
-            best = Math.max(best, scoreResult(keyword, version));
-        }
-        return best + Math.min(50, group.versions.size() * 5);
     }
 
     private int scoreResult(String keyword, OnlineBookResult result) {
@@ -565,28 +640,30 @@ public class OnlineSearchActivity extends AppCompatActivity {
         return score;
     }
 
-    private void renderResults(List<ResultGroup> groups) {
-        resultList.removeAllViews();
-        if (groups.isEmpty()) {
-            resultList.addView(messageText("没有搜索结果"));
-            return;
-        }
-        for (ResultGroup group : groups) {
-            TextView row = resultRow(group.title + "\n" + group.versions.size() + " 个书源版本");
-            row.setOnClickListener(v -> showVersionDialog(group));
-            resultList.addView(row);
-            resultList.addView(divider());
-        }
+    private void configureResultRow(ResultGroup group) {
+        group.row.setOnClickListener(v -> showVersionDialog(group));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.bottomMargin = dpToPx(8);
+        group.row.setLayoutParams(params);
     }
 
     private void scrollToResults() {
         if (pageScrollView == null || resultSectionLabel == null) {
             return;
         }
-        pageScrollView.post(() -> pageScrollView.smoothScrollTo(0, Math.max(0, resultSectionLabel.getTop() - dpToPx(8))));
+        pageScrollView.post(() -> {
+            if (!keepResultOrder && !isFinishing() && !isDestroyed()) {
+                pageScrollView.smoothScrollTo(0, Math.max(0, resultSectionLabel.getTop() - dpToPx(8)));
+            }
+        });
     }
 
     private void showVersionDialog(ResultGroup group) {
+        keepResultOrder = true;
+        if (detailToken != null) detailToken.cancel();
+        OnlineDownloadCancelToken token = new OnlineDownloadCancelToken();
+        detailToken = token;
         Dialog dialog = plainDialog();
         LinearLayout content = dialogContent(0.85f);
         content.addView(dialogTitle(group.title));
@@ -594,15 +671,26 @@ public class OnlineSearchActivity extends AppCompatActivity {
         versionScroll.setVerticalScrollBarEnabled(true);
         LinearLayout versions = new LinearLayout(this);
         versions.setOrientation(LinearLayout.VERTICAL);
-        for (OnlineBookResult version : group.versions) {
-            TextView row = resultRow(version.sourceName + "\n" + version.displayAuthor() + " · " + version.displayLatest());
+        group.openVersions = version -> {
+            TextView row = resultRow(versionText(version, false));
+            fillMissingDetails(version, row, token);
             row.setOnClickListener(v -> {
                 dialog.dismiss();
                 startResultDownload(version);
             });
             versions.addView(row);
             versions.addView(divider());
-        }
+        };
+        dialog.setOnDismissListener(ignored -> {
+            token.cancel();
+            if (detailToken == token) {
+                detailToken = null;
+                group.openVersions = null;
+            }
+        });
+        group.versions.sort(Comparator.comparingInt((RankedVersion version) -> version.score)
+                .reversed().thenComparing(version -> OnlineBookResult.clean(version.result.sourceName)));
+        for (RankedVersion version : group.versions) group.openVersions.accept(version.result);
         versionScroll.addView(versions, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         // Only the list shrinks when the dialog reaches its height limit.
@@ -611,6 +699,42 @@ public class OnlineSearchActivity extends AppCompatActivity {
         content.addView(textButton("关闭", v -> dialog.dismiss()));
         dialog.setContentView(content);
         showDialog(dialog);
+    }
+
+    private String versionText(OnlineBookResult result, boolean loading) {
+        String author = loading && OnlineBookResult.clean(result.author).isEmpty()
+                ? "读取作者中…" : result.displayAuthor();
+        String latest = loading && OnlineBookResult.clean(result.latestChapter).isEmpty()
+                ? "读取最新章节中…" : result.displayLatest();
+        return result.sourceName + "\n" + author + " · " + latest;
+    }
+
+    private void fillMissingDetails(OnlineBookResult result, TextView row, OnlineDownloadCancelToken token) {
+        boolean needsAuthor = OnlineBookResult.clean(result.author).isEmpty();
+        boolean needsLatest = OnlineBookResult.clean(result.latestChapter).isEmpty();
+        if ((!needsAuthor && !needsLatest) || token.isCancelled()) return;
+        for (OnlineBookSource source : allSources) {
+            if (!source.id.equals(result.sourceId)) continue;
+            row.setText(versionText(result, true));
+            detailExecutor.execute(() -> {
+                if (token.isCancelled()) return;
+                try {
+                    OnlineBookClient.VersionDetails details = bookClient.loadVersionDetails(source, result.url, token);
+                    runOnUiThread(() -> {
+                        if (token.isCancelled()) return;
+                        if (needsAuthor) result.author = details.author;
+                        if (needsLatest) result.latestChapter = details.latestChapter;
+                        row.setText(versionText(result, false));
+                    });
+                } catch (Exception ignored) {
+                    // The version is still usable even when the optional preview request fails.
+                    runOnUiThread(() -> {
+                        if (!token.isCancelled()) row.setText(versionText(result, false));
+                    });
+                }
+            });
+            return;
+        }
     }
 
     private void startResultDownload(OnlineBookResult result) {
@@ -724,12 +848,13 @@ public class OnlineSearchActivity extends AppCompatActivity {
         if (currentDownloadDialog == null) updateDownloadProgress(OnlineDownloadService.currentMessage());
     }
 
-    private void finishDownload(Dialog dialog, long bookId) {
+    private void finishDownload(Dialog dialog, long bookId, int updatedChapters) {
         dialog.dismiss();
         Dialog done = plainDialog();
         LinearLayout content = dialogContent();
-        content.addView(dialogTitle("已加入书架"));
-        content.addView(messageText("下载完成，可以离线阅读。"));
+        content.addView(dialogTitle(updatedChapters < 0 ? "已加入书架"
+                : updatedChapters == 0 ? "本书源暂无新章节" : "已更新 " + updatedChapters + " 章"));
+        content.addView(messageText(updatedChapters < 0 ? "下载完成，可以离线阅读。" : "已保留原来的阅读位置。"));
         LinearLayout actions = new LinearLayout(this);
         actions.setGravity(android.view.Gravity.END);
         actions.addView(textButton("留在这里", v -> done.dismiss()));
@@ -754,16 +879,17 @@ public class OnlineSearchActivity extends AppCompatActivity {
         }
     }
 
-    private void showDownloadFinished(long bookId) {
+    private void showDownloadFinished(long bookId, int updatedChapters) {
         progressText.setVisibility(View.GONE);
         Dialog dialog = currentDownloadDialog;
         currentDownloadDialog = null;
         currentDownloadProgress = null;
         currentDownloadReadButton = null;
         if (dialog != null) {
-            finishDownload(dialog, bookId);
+            finishDownload(dialog, bookId, updatedChapters);
         } else {
-            Toast.makeText(this, "后台下载完成，已加入书架", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, updatedChapters < 0 ? "后台下载完成，已加入书架"
+                    : updatedChapters == 0 ? "本书源暂无新章节" : "已更新 " + updatedChapters + " 章", Toast.LENGTH_LONG).show();
         }
     }
 
@@ -777,15 +903,6 @@ public class OnlineSearchActivity extends AppCompatActivity {
             dialog.dismiss();
         }
         Toast.makeText(this, message, Toast.LENGTH_LONG).show();
-    }
-
-    private void setBusy(boolean busy, String message) {
-        progressText.setOnClickListener(null);
-        searchButton.setEnabled(!busy);
-        searchButton.setAlpha(busy ? 0.55f : 1f);
-        searchProgress.setVisibility(busy ? View.VISIBLE : View.GONE);
-        progressText.setVisibility(busy ? View.VISIBLE : View.GONE);
-        progressText.setText(message);
     }
 
     private TextView sectionLabel(String text) {
@@ -1009,9 +1126,48 @@ public class OnlineSearchActivity extends AppCompatActivity {
         return Math.round(dp * getResources().getDisplayMetrics().density);
     }
 
+    private static class RankedVersion {
+        final OnlineBookResult result;
+        final String titleKey;
+        final int score;
+
+        final boolean mayUpdate;
+
+        RankedVersion(OnlineBookResult result, String titleKey, int score, boolean mayUpdate) {
+            this.result = result;
+            this.titleKey = titleKey;
+            this.score = score;
+            this.mayUpdate = mayUpdate;
+        }
+    }
+
     private static class ResultGroup {
-        String title;
-        int relevanceScore;
-        final List<OnlineBookResult> versions = new ArrayList<>();
+        final String title;
+        final TextView row;
+        int bestScore;
+        int checking;
+        int appended;
+        boolean checked;
+        boolean checkFailed;
+        final List<RankedVersion> versions = new ArrayList<>();
+        Consumer<OnlineBookResult> openVersions;
+
+        ResultGroup(String title, TextView row) {
+            this.title = title;
+            this.row = row;
+        }
+
+        int relevanceScore() {
+            return bestScore + Math.min(50, versions.size() * 5);
+        }
+
+        void refreshRow() {
+            String status = "";
+            if (appended > 0) status = " · 已更新 " + appended + " 章" + (checking > 0 ? "，继续检查中" : "");
+            else if (checking > 0) status = " · 正在检查更新";
+            else if (checked) status = " · 暂无新章";
+            else if (checkFailed) status = " · 未能确认更新";
+            row.setText(title + "\n" + versions.size() + " 个书源版本" + status);
+        }
     }
 }

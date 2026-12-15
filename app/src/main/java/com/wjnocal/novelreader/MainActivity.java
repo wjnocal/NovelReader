@@ -24,6 +24,7 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -47,12 +48,15 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.wjnocal.novelreader.data.AppDatabase;
 import com.wjnocal.novelreader.data.BookEntity;
+import com.wjnocal.novelreader.data.BookOrigin;
 import com.wjnocal.novelreader.data.BookmarkEntity;
 import com.wjnocal.novelreader.data.FolderMetaEntity;
 import com.wjnocal.novelreader.data.ImportRecordEntity;
 import com.wjnocal.novelreader.data.NoteEntity;
 import com.wjnocal.novelreader.online.OnlineBookClient;
 import com.wjnocal.novelreader.online.OnlineBookResult;
+import com.wjnocal.novelreader.online.OnlineBookSource;
+import com.wjnocal.novelreader.online.OnlineSourceRepository;
 import com.wjnocal.novelreader.parser.BookImporter;
 import com.wjnocal.novelreader.sync.SyncRepository;
 import com.wjnocal.novelreader.sync.SyncPreferences;
@@ -644,6 +648,10 @@ public class MainActivity extends AppCompatActivity {
         UserProfile.saveAvatarUri(this, uri);
         updateHomeAvatar();
         Toast.makeText(this, "头像已更新", Toast.LENGTH_SHORT).show();
+    }
+
+    public void onShelfUpdated() {
+        if (!isFinishing() && !isDestroyed()) loadBooks();
     }
 
     private void loadBooks() {
@@ -1848,11 +1856,25 @@ public class MainActivity extends AppCompatActivity {
         showPlainDialog(dialog);
     }
 
+    private String originName(BookOrigin origin) {
+        if (origin == null) return "";
+        try {
+            for (OnlineBookSource source : new OnlineSourceRepository(this).loadAllSources()) {
+                if (origin.sourceId.equals(source.id)) return source.name;
+            }
+        } catch (Exception ignored) { }
+        return origin.sourceId + "（暂不可用）";
+    }
+
     private void showBookDetailDialog(BookEntity book) {
         executor.execute(() -> {
             int bookmarkCount = database.bookmarkDao().countForBook(book.id);
             int noteCount = database.noteDao().countForBook(book.id);
+            BookOrigin origin = ("online-txt".equals(book.fileType) || "online-epub".equals(book.fileType))
+                    ? database.bookDao().getOrigin(book.id) : null;
+            String sourceName = originName(origin);
             runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
                 Dialog dialog = createPlainDialog();
                 LinearLayout content = createDialogContent();
                 content.addView(createDialogTitle(book.title));
@@ -1861,6 +1883,7 @@ public class MainActivity extends AppCompatActivity {
                 StringBuilder details = new StringBuilder();
                 details.append("作者：").append(safeText(book.author).isEmpty() ? "未知" : book.author).append("\n");
                 details.append("类型：").append(safeText(book.fileType).toUpperCase(Locale.US)).append("\n");
+                if (origin != null) details.append("原书源：").append(sourceName).append("\n");
                 details.append("分类：").append(normalizeCategory(book.category)).append("\n");
                 details.append("章节：").append(chapterNumber).append("/").append(book.totalChapters).append("\n");
                 details.append("进度：").append(progressPercent).append("%").append("\n");
@@ -1874,6 +1897,15 @@ public class MainActivity extends AppCompatActivity {
                     details.append("\n简介：").append(book.description);
                 }
                 content.addView(createDialogMessage(details.toString()));
+                if (origin != null) {
+                    CheckBox automatic = new CheckBox(this);
+                    automatic.setText("仅从原书源自动更新本书");
+                    automatic.setTextColor(0xFF211F1D);
+                    automatic.setChecked(origin.automatic);
+                    automatic.setOnCheckedChangeListener((button, checked) -> executor.execute(() ->
+                            database.bookDao().setAutomatic(book.id, origin.sourceId, origin.bookUrl, checked)));
+                    content.addView(automatic);
+                }
                 content.addView(createDialogOption("继续阅读", v -> {
                     dialog.dismiss();
                     startActivity(ReaderActivity.createIntent(MainActivity.this, book.id));
@@ -1892,7 +1924,9 @@ public class MainActivity extends AppCompatActivity {
                     dialog.dismiss();
                     toggleFinished(book);
                 }));
-                dialog.setContentView(content);
+                android.widget.ScrollView detailsScroll = new android.widget.ScrollView(this);
+                detailsScroll.addView(content);
+                dialog.setContentView(detailsScroll);
                 showPlainDialog(dialog);
             });
         });

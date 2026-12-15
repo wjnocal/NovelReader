@@ -77,7 +77,7 @@ public class OnlineSourceRepository {
         return null;
     }
 
-    private boolean matchesSourceUrl(String target, String baseUrl) {
+    static boolean matchesSourceUrl(String target, String baseUrl) {
         if (target.isEmpty() || baseUrl == null || baseUrl.trim().isEmpty()) {
             return false;
         }
@@ -104,12 +104,16 @@ public class OnlineSourceRepository {
         source.name = object.optString("name");
         source.baseUrl = object.optString("baseUrl");
         source.enabled = object.optBoolean("enabled", true);
+        source.defaultSelected = object.optBoolean("defaultSelected", true);
+        source.mayRequireVerification = object.optBoolean("mayRequireVerification", false);
         source.needProxy = object.optBoolean("needProxy", false);
         source.comment = object.optString("comment");
 
         JSONObject search = object.optJSONObject("search");
         if (search != null) {
             source.search.disabled = search.optBoolean("disabled", false);
+            source.search.stripTitlePrefix = search.optBoolean("stripTitlePrefix", false);
+            source.search.timeoutMillis = search.optInt("timeoutMillis", 0);
             source.search.url = search.optString("url");
             source.search.method = search.optString("method", "get");
             source.search.data = search.optJSONObject("data") == null ? new JSONObject() : search.optJSONObject("data");
@@ -128,6 +132,7 @@ public class OnlineSourceRepository {
         JSONObject book = object.optJSONObject("book");
         if (book != null) {
             source.book.url = book.optString("url");
+            source.book.timeoutMillis = book.optInt("timeoutMillis", 0);
             source.book.bookName = book.optString("bookName");
             source.book.author = book.optString("author");
             source.book.intro = book.optString("intro");
@@ -141,6 +146,8 @@ public class OnlineSourceRepository {
         if (toc != null) {
             source.toc.url = toc.optString("url");
             source.toc.baseUri = toc.optString("baseUri");
+            source.toc.list = toc.optString("list");
+            source.toc.timeoutMillis = toc.optInt("timeoutMillis", 0);
             source.toc.item = toc.optString("item");
             source.toc.nextPage = toc.optString("nextPage");
             source.toc.desc = toc.optBoolean("isDesc", false);
@@ -149,6 +156,8 @@ public class OnlineSourceRepository {
         JSONObject chapter = object.optJSONObject("chapter");
         if (chapter != null) {
             source.chapter.title = chapter.optString("title");
+            source.chapter.timeoutMillis = chapter.optInt("timeoutMillis", 0);
+            source.chapter.sameChapterOnly = chapter.optBoolean("sameChapterOnly", false);
             source.chapter.content = chapter.optString("content");
             source.chapter.paragraphTagClosed = chapter.optBoolean("paragraphTagClosed", false);
             source.chapter.filterTxt = chapter.optString("filterTxt");

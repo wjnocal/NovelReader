@@ -14,8 +14,8 @@ android {
         applicationId = "com.wjnocal.novelreader"
         minSdk = 24
         targetSdk = 36
-        versionCode = 3300
-        versionName = "3.300"
+        versionCode = 3406
+        versionName = "3.406"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -54,5 +54,5 @@ dependencies {
 
 tasks.withType<Test>().configureEach {
     systemProperty("novelreader.liveProbe", providers.gradleProperty("liveProbe").orElse("false").get())
-    systemProperty("novelreader.probeSources", providers.gradleProperty("probeSources").orElse("shuhaige,biquge365,ranwen8,laoyaoxs").get())
+    systemProperty("novelreader.probeSources", providers.gradleProperty("probeSources").orElse("shuhaige,biquge365,d8zw,bqginfo").get())
 }

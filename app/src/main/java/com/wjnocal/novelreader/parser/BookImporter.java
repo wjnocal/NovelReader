@@ -191,7 +191,10 @@ public class BookImporter {
             existing.updatedAt = System.currentTimeMillis();
             existing.syncContentHash = "";
             existing.syncUpdatedAt = existing.updatedAt;
-            database.bookDao().update(existing);
+            database.runInTransaction(() -> {
+                database.bookDao().forgetOrigin(bookId);
+                database.bookDao().update(existing);
+            });
             if (oldBookDir != null && oldBookDir.exists()) {
                 deleteRecursively(oldBookDir);
             }

@@ -14,6 +14,7 @@ import java.util.concurrent.TimeUnit;
 
 import okhttp3.Call;
 import okhttp3.ConnectionPool;
+import okhttp3.HttpUrl;
 import okhttp3.FormBody;
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
@@ -29,30 +30,60 @@ final class OnlineHttpClient {
     private static final String USER_AGENT = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Mobile Safari/537.36";
     private final OkHttpClient client;
     private final Map<String, RequestGate> gates = new ConcurrentHashMap<>();
+    // The search activity creates a new client for each query. Keep site cooldowns across queries.
+    private static final Map<String, RequestGate> searchGates = new ConcurrentHashMap<>();
 
     OnlineHttpClient() { this(SHARED); }
     OnlineHttpClient(OkHttpClient client) { this.client = client; }
 
-    Document get(String url, OnlineBookSource source, OnlineDownloadCancelToken token) throws Exception {
-        return execute(url, source, null, token);
+    // Validate the initial request and each redirect *before* sending it. A catalog or
+    // chapter link on a different site must never turn into a fallback book source.
+    static OnlineHttpClient forOrigin(String baseUrl) {
+        return new OnlineHttpClient(SHARED.newBuilder().followRedirects(false).addInterceptor(chain -> {
+            Request request = chain.request();
+            for (int hop = 0; hop <= 5; hop++) {
+                if (!OnlineSourceRepository.matchesSourceUrl(request.url().toString(), baseUrl)) {
+                    throw new IOException("更新地址不属于原书源");
+                }
+                Response response = chain.proceed(request);
+                if (!response.isRedirect()) return response;
+                String location = response.header("Location");
+                response.close();
+                HttpUrl next = location == null ? null : request.url().resolve(location);
+                if (next == null) throw new IOException("书源重定向无效");
+                request = request.newBuilder().url(next).build();
+            }
+            throw new IOException("书源重定向次数过多");
+        }).build());
     }
 
-    Document execute(String url, OnlineBookSource source, FormBody form,
-                     OnlineDownloadCancelToken token) throws Exception {
-        return execute(url, source, form, token, false);
+    Document get(String url, OnlineBookSource source, OnlineDownloadCancelToken token) throws Exception {
+        return get(url, source, token, 0);
+    }
+
+    Document get(String url, OnlineBookSource source, OnlineDownloadCancelToken token, int timeoutMillis) throws Exception {
+        return execute(url, source, null, token, false, timeoutMillis, source.crawl.maxRetries);
+    }
+
+    // Optional version metadata should not occupy a worker for several long download retries.
+    Document preview(String url, OnlineBookSource source, OnlineDownloadCancelToken token) throws Exception {
+        int timeout = source.book.timeoutMillis > 0 ? source.book.timeoutMillis : source.crawl.timeoutMillis;
+        return execute(url, source, null, token, false, Math.min(12000, timeout), 0);
     }
 
     Document search(String url, OnlineBookSource source, FormBody form, OnlineDownloadCancelToken token) throws Exception {
-        return execute(url, source, form, token, true);
+        return execute(url, source, form, token, true, source.search.timeoutMillis, source.crawl.maxRetries);
     }
 
     private Document execute(String url, OnlineBookSource source, FormBody form,
-                             OnlineDownloadCancelToken token, boolean search) throws Exception {
-        RequestGate gate = gates.computeIfAbsent(source.id, ignored -> new RequestGate());
+                             OnlineDownloadCancelToken token, boolean search, int timeoutMillis, int maxRetries) throws Exception {
+        RequestGate gate = (search && source.search.minIntervalMillis > 0 ? searchGates : gates)
+                .computeIfAbsent(source.id, ignored -> new RequestGate());
+        int timeout = timeoutMillis > 0 ? timeoutMillis : source.crawl.timeoutMillis;
         OkHttpClient configured = client.newBuilder()
-                .callTimeout(source.crawl.timeoutMillis, TimeUnit.MILLISECONDS)
-                .connectTimeout(source.crawl.timeoutMillis, TimeUnit.MILLISECONDS)
-                .readTimeout(source.crawl.timeoutMillis, TimeUnit.MILLISECONDS).build();
+                .callTimeout(timeout, TimeUnit.MILLISECONDS)
+                .connectTimeout(timeout, TimeUnit.MILLISECONDS)
+                .readTimeout(timeout, TimeUnit.MILLISECONDS).build();
         Request.Builder builder = new Request.Builder().url(url)
                 .header("User-Agent", USER_AGENT)
                 .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
@@ -64,7 +95,7 @@ final class OnlineHttpClient {
                 builder.header("Cookie", source.search.cookies);
             }
         }
-        int attempts = Math.max(1, source.crawl.maxRetries + 1);
+        int attempts = Math.max(1, maxRetries + 1);
         for (int attempt = 0; ; attempt++) {
             gate.await(source, token, search);
             checkCancelled(token);

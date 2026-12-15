@@ -4,6 +4,7 @@ import android.content.Context;
 
 import com.wjnocal.novelreader.data.AppDatabase;
 import com.wjnocal.novelreader.data.BookEntity;
+import com.wjnocal.novelreader.data.BookOrigin;
 import com.wjnocal.novelreader.data.ChapterEntity;
 
 import org.jsoup.Jsoup;
@@ -49,10 +50,14 @@ public class OnlineBookClient {
     private final OnlineHttpClient http;
 
     public OnlineBookClient(Context context) {
+        this(context, new OnlineHttpClient());
+    }
+
+    OnlineBookClient(Context context, OnlineHttpClient http) {
         this.context = context.getApplicationContext();
         this.database = AppDatabase.getInstance(context);
         this.sourceRepository = new OnlineSourceRepository(context);
-        this.http = new OnlineHttpClient();
+        this.http = http;
     }
 
     // Pure parser/transport test seam; library operations use the Context constructor.
@@ -75,7 +80,7 @@ public class OnlineBookClient {
         List<OnlineBookResult> allResults = new ArrayList<>();
         List<OnlineBookSource> sources = new ArrayList<>();
         for (OnlineBookSource source : sourceRepository.loadEnabledSources()) {
-            if (sourceIds == null || sourceIds.isEmpty() || sourceIds.contains(source.id)) {
+            if ((sourceIds == null || sourceIds.isEmpty()) ? source.defaultSelected : sourceIds.contains(source.id)) {
                 sources.add(source);
             }
         }
@@ -87,7 +92,10 @@ public class OnlineBookClient {
             List<OnlineBookResult> found = searchSource(source, cleanKeyword, token);
             synchronized (bySource) {
                 bySource.set(index, found);
-                notifySearchProgress(progress, "已完成：" + source.name, completed.incrementAndGet(), sources.size());
+                if (progress != null) {
+                    progress.onSourceComplete(java.util.Collections.unmodifiableList(found),
+                            completed.incrementAndGet(), sources.size());
+                }
             }
         });
         // Stable source ordering regardless of network completion order.
@@ -136,12 +144,13 @@ public class OnlineBookClient {
     private long downloadToLibrary(OnlineBookSource source, OnlineBookResult result, String format, OnlineDownloadProgress progress, OnlineDownloadCancelToken cancelToken) throws Exception {
         throwIfCancelled(cancelToken);
         notifyProgress(progress, "正在读取详情：《" + result.bookName + "》");
-        Document detail = http.get(result.url, source, cancelToken);
+        Document detail = http.get(result.url, source, cancelToken, source.book.timeoutMillis);
         OnlineBookInfo bookInfo = parseBookInfo(source, result, detail);
         throwIfCancelled(cancelToken);
         BookEntity existing = database.bookDao().getByTitle(bookInfo.title);
-        if (existing != null && !OnlineDownloadState.isIncomplete(existing)) {
-            throw new IllegalStateException("书架里已存在《" + bookInfo.title + "》");
+        boolean updating = existing != null && !OnlineDownloadState.isIncomplete(existing);
+        if (updating && !OnlineChapterMatcher.matches(existing.title, existing.author, bookInfo.title, bookInfo.author)) {
+            throw new IllegalStateException("书架已有同名书籍，作者不同或无法确认，未合并");
         }
 
         notifyProgress(progress, "正在读取目录...");
@@ -149,6 +158,11 @@ public class OnlineBookClient {
         throwIfCancelled(cancelToken);
         if (toc.isEmpty()) {
             throw new IllegalStateException("目录为空，无法下载");
+        }
+        if (updating) {
+            int added = OnlineBookUpdates.append(context, this, existing, source, result.url, toc, progress, cancelToken);
+            if (progress != null) progress.onBookUpdated(added);
+            return existing.id;
         }
 
         String signature = OnlineDownloadState.signature(source.id, result.url, format, toc);
@@ -229,6 +243,13 @@ public class OnlineBookClient {
             throwIfCancelled(cancelToken);
             if (!pendingExport.renameTo(originalFile)) throw new java.io.IOException("无法保存下载文件");
             if (database.bookDao().getById(bookId[0]) == null) throw new CancellationException("书籍已删除");
+            // Both first downloads and signature-verified resumes have a known origin.
+            // Updates to an existing complete book return earlier and cannot rebind it.
+            BookOrigin origin = new BookOrigin();
+            origin.bookId = bookId[0];
+            origin.sourceId = source.id;
+            origin.bookUrl = result.url;
+            database.bookDao().rememberOrigin(origin);
             OnlineDownloadState.complete(book);
             notifyProgress(progress, "下载完成：《" + bookInfo.title + "》");
             return bookId[0];
@@ -255,13 +276,20 @@ public class OnlineBookClient {
                                       OnlineChapterCache cache, OnlineDownloadProgress progress,
                                       OnlineDownloadCancelToken cancelToken, int alreadyPublished,
                                       ChapterReady ready) throws Exception {
+        return downloadChapterContents(source, toc, directory, cache, progress, cancelToken, alreadyPublished, ready, toc);
+    }
+
+    List<File> downloadChapterContents(OnlineBookSource source, List<OnlineChapterRef> toc, File directory,
+                                      OnlineChapterCache cache, OnlineDownloadProgress progress,
+                                      OnlineDownloadCancelToken cancelToken, int alreadyPublished,
+                                      ChapterReady ready, List<OnlineChapterRef> fullCatalog) throws Exception {
         int concurrency = Math.max(1, Math.min(8, Math.min(source.crawl.concurrency, toc.size())));
         notifyProgress(progress, "并发下载中：" + alreadyPublished + "/" + toc.size() + "，线程 " + concurrency);
         List<File> files = new ArrayList<>();
         for (int i = 0; i < toc.size(); i++) files.add(new File(directory, String.format(Locale.US, "%04d.txt", i)));
         AtomicInteger completed = new AtomicInteger(alreadyPublished);
         Set<String> chapterUrls = new HashSet<>();
-        for (OnlineChapterRef ref : toc) chapterUrls.add(ref.url);
+        for (OnlineChapterRef ref : fullCatalog) chapterUrls.add(ref.url);
         OnlineWorkQueue.run(toc.size() - alreadyPublished, concurrency, cancelToken, (pendingIndex, token) -> {
             int index = pendingIndex + alreadyPublished;
             OnlineChapterRef ref = toc.get(index);
@@ -305,6 +333,7 @@ public class OnlineBookClient {
                 Elements elements = page.select(source.search.result);
                 for (Element element : elements) {
                     String bookName = selectValue(element, source.search.bookName, true);
+                    if (source.search.stripTitlePrefix) bookName = bookName.replaceFirst("^\\[[^\\]]*\\]\\s*", "");
                     String url = selectValue(element, source.search.bookName, false);
                     if (bookName.isEmpty() || !isHttpUrl(url) || !seenBooks.add(url)) {
                         continue;
@@ -319,6 +348,11 @@ public class OnlineBookClient {
                     result.latestChapter = selectValue(element, source.search.latestChapter, true);
                     result.lastUpdateTime = selectValue(element, source.search.lastUpdateTime, true);
                     result.status = selectValue(element, source.search.status, true);
+                    if (source.search.stripTitlePrefix) {
+                        result.status = result.status.replaceFirst("^[^：]*：\\s*", "");
+                        result.lastUpdateTime = result.lastUpdateTime.replaceFirst("^[^：]*：\\s*", "");
+                    }
+                    if ("hetushu".equals(source.id)) result.author = result.author.replaceAll("[/\\s]", "");
                     results.add(result);
                 }
                 for (String nextUrl : extractSearchPageUrls(page, source)) {
@@ -390,11 +424,75 @@ public class OnlineBookClient {
                 + encoded + "&b=" + URLEncoder.encode(encrypted.toString(), StandardCharsets.UTF_8.name());
     }
 
+    public static final class VersionDetails {
+        public final String author;
+        public final String latestChapter;
+
+        VersionDetails(String author, String latestChapter) {
+            this.author = author;
+            this.latestChapter = latestChapter;
+        }
+    }
+
+    public VersionDetails loadVersionDetails(OnlineBookSource source, String url,
+                                             OnlineDownloadCancelToken token) throws Exception {
+        Document detail = previewDetail(source, url, token);
+        String author = detailAuthor(source, detail);
+        return new VersionDetails(author, detailLatest(source, detail));
+    }
+
+    Document previewDetail(OnlineBookSource source, String url, OnlineDownloadCancelToken token) throws Exception {
+        if (!isHttpUrl(url) || !OnlineSourceRepository.matchesSourceUrl(url, source.baseUrl)) {
+            throw new IllegalArgumentException("书籍详情地址与书源不匹配");
+        }
+        return http.preview(url, source, token);
+    }
+
+    private String detailLatest(OnlineBookSource source, Document detail) {
+        String latest = meta(detail, "og:novel:latest_chapter_name");
+        if (latest.isEmpty()) latest = meta(detail, "og:novel:latest_chapter");
+        if (latest.isEmpty() || isHttpUrl(latest) || latest.startsWith("/")) {
+            latest = labeledDetail(detail, "最新章节|最新章節|最近章节|最新一章");
+        }
+        // Only use a catalog fallback on sites with the complete, ascending list on this page.
+        if (latest.isEmpty()) latest = selectValue(detail, source.book.latestChapter, true);
+        return latest.replaceFirst("^最新章[节節]\\s*[:：]\\s*", "");
+    }
+
+    String detailAuthor(OnlineBookSource source, Document detail) {
+        String author = selectValue(detail, source.book.author, true);
+        if (author.isEmpty()) author = meta(detail, "og:novel:author");
+        if (author.isEmpty()) author = labeledDetail(detail, "作\\s*者");
+        return cleanAuthor(author);
+    }
+
+    private String labeledDetail(Document document, String label) {
+        String prefix = "^\\s*(?:" + label + ")\\s*[:：]\\s*";
+        for (Element element : document.select(":matchesOwn(" + prefix + ")")) {
+            String value = element.ownText().replaceFirst(prefix, "").trim();
+            if (value.isEmpty()) {
+                Element link = element.selectFirst("a[href]");
+                if (link == null && element.nextElementSibling() != null
+                        && element.nextElementSibling().is("a[href]")) {
+                    link = element.nextElementSibling();
+                }
+                if (link != null) value = link.text();
+            }
+            if (!value.isEmpty() && value.length() <= 160) return OnlineBookResult.clean(value);
+        }
+        return "";
+    }
+
+    String detailTitle(OnlineBookSource source, Document document) {
+        return fallback(selectValue(document, source.book.bookName, true), meta(document, "og:novel:book_name"));
+    }
+
     private OnlineBookInfo parseBookInfo(OnlineBookSource source, OnlineBookResult result, Document document) {
         OnlineBookInfo info = new OnlineBookInfo();
-        info.title = fallback(selectValue(document, source.book.bookName, true), fallback(meta(document, "og:novel:book_name"), deriveTitleFromDocument(document, result.bookName)));
-        info.author = cleanAuthor(fallback(selectValue(document, source.book.author, true), fallback(meta(document, "og:novel:author"), result.author)));
+        info.title = fallback(detailTitle(source, document), deriveTitleFromDocument(document, result.bookName));
+        info.author = fallback(detailAuthor(source, document), cleanAuthor(result.author));
         info.category = fallback(selectValue(document, source.book.category, true), fallback(meta(document, "og:novel:category"), result.category));
+        if ("hetushu".equals(source.id)) info.category = info.category.replaceFirst("^[^：]*：\\s*", "");
         info.intro = fallback(selectValue(document, source.book.intro, true), meta(document, "og:description"));
         if (info.title.isEmpty()) {
             throw new IllegalStateException("详情页书名为空");
@@ -414,57 +512,88 @@ public class OnlineBookClient {
     }
 
     List<OnlineChapterRef> parseToc(OnlineBookSource source, String bookUrl, Document detail, OnlineDownloadCancelToken token) throws Exception {
+        String firstUrl = resolveTocUrl(source, bookUrl);
+        String bookId = extractBookId(source, bookUrl);
+        throwIfCancelled(token);
+        TocPage first = readTocPage(source, firstUrl, bookId, firstUrl.equals(bookUrl) ? detail : null, token);
+        // A directory can open on a page other than the first entry in its dropdown.
+        List<String> pages = new ArrayList<>(first.links);
+        if (!pages.contains(firstUrl)) pages.add(0, firstUrl);
+        Set<String> scheduled = new HashSet<>(pages);
         List<OnlineChapterRef> chapters = new ArrayList<>();
-        Set<String> chapterUrls = new HashSet<>();
-        String firstTocUrl = resolveTocUrl(source, bookUrl);
-        Set<String> visitedPages = new HashSet<>();
-        Set<String> scheduledPages = new HashSet<>();
-        List<String> tocPages = new ArrayList<>();
-        tocPages.add(firstTocUrl);
-        scheduledPages.add(firstTocUrl);
-        for (int pageIndex = 0; pageIndex < tocPages.size(); pageIndex++) {
+        Set<String> seen = new HashSet<>();
+        // Dropdowns expose many pages at once. Fetch a batch concurrently, then merge in display order.
+        for (int start = 0; start < pages.size();) {
             throwIfCancelled(token);
-            String tocUrl = tocPages.get(pageIndex);
-            if (!visitedPages.add(tocUrl)) {
-                continue;
-            }
-            Document document = detail != null && tocUrl.equals(bookUrl) ? detail : http.get(tocUrl, source, token);
-            applyTocTransform(document, source);
-            Elements elements = selectElements(document, source.toc.item);
-            appendChapterRefs(source, chapters, chapterUrls, elements);
-            for (String nextUrl : extractTocPageUrls(document, source)) {
-                if (isHttpUrl(nextUrl) && isSameHost(tocUrl, nextUrl) && scheduledPages.add(nextUrl)) {
-                    if (tocPages.size() >= 1000) throw new IllegalStateException("目录分页过多");
-                    tocPages.add(nextUrl);
+            int end = pages.size();
+            TocPage[] batch = new TocPage[end - start];
+            int offset = start;
+            OnlineWorkQueue.Job fetch = (i, child) -> {
+                String url = pages.get(offset + i);
+                batch[i] = url.equals(firstUrl) ? first : readTocPage(source, url, bookId, null, child);
+            };
+            if (batch.length == 1) fetch.run(0, token);
+            else OnlineWorkQueue.run(batch.length, Math.min(5, source.crawl.concurrency), token, fetch);
+            for (TocPage page : batch) {
+                for (OnlineChapterRef ref : page.chapters) {
+                    if (seen.add(ref.url)) chapters.add(ref);
+                }
+                for (String next : page.links) {
+                    if (scheduled.add(next)) {
+                        if (pages.size() >= 1000) throw new IllegalStateException("目录分页过多");
+                        pages.add(next);
+                    }
                 }
             }
+            start = end;
         }
         return chapters;
     }
 
-    private void appendChapterRefs(OnlineBookSource source, List<OnlineChapterRef> chapters, Set<String> urls, Elements elements) {
-        if (source.toc.desc) {
-            for (int i = elements.size() - 1; i >= 0; i--) {
-                addChapterRef(chapters, urls, elements.get(i));
-            }
-        } else {
-            for (Element element : elements) {
-                addChapterRef(chapters, urls, element);
-            }
-        }
+    private static final class TocPage {
+        final List<OnlineChapterRef> chapters = new ArrayList<>();
+        final List<String> links;
+
+        TocPage(List<String> links) { this.links = links; }
     }
 
-    private List<String> extractTocPageUrls(Document document, OnlineBookSource source) {
+    private TocPage readTocPage(OnlineBookSource source, String url, String bookId, Document detail,
+                                OnlineDownloadCancelToken token) throws Exception {
+        Document document = detail != null ? detail : http.get(url, source, token, source.toc.timeoutMillis);
+        TocPage page = new TocPage(extractTocPageUrls(document, source, url));
+        applyTocTransform(document, source);
+        Elements items;
+        if (!OnlineBookResult.clean(source.toc.list).isEmpty()) {
+            items = OnlineSourceTemplates.chapterLinks(document, source.toc, bookId);
+        } else {
+            items = selectElements(document, source.toc.item);
+        }
+        for (Element item : items) {
+            String title = OnlineBookResult.clean(item.text());
+            String link = item.absUrl("href");
+            if (title.isEmpty() || !isHttpUrl(link)) continue;
+            OnlineChapterRef ref = new OnlineChapterRef();
+            ref.title = title;
+            ref.url = link;
+            page.chapters.add(ref);
+        }
+        if (source.toc.desc) java.util.Collections.reverse(page.chapters);
+        if (page.chapters.isEmpty()) throw new IllegalStateException("目录页未找到章节：" + url);
+        return page;
+    }
+
+    private List<String> extractTocPageUrls(Document document, OnlineBookSource source, String currentUrl) {
         List<String> urls = new ArrayList<>();
         if (source.toc.nextPage == null || source.toc.nextPage.trim().isEmpty()) {
             return urls;
         }
+        Set<String> seen = new HashSet<>();
         for (Element element : selectElements(document, source.toc.nextPage)) {
-            String url = element.absUrl("href");
-            if (url.isEmpty()) {
-                url = element.absUrl("value");
-            }
-            if (!url.isEmpty() && !urls.contains(url)) {
+            String attr = element.attr("href").trim().isEmpty() ? "value" : "href";
+            if (element.attr(attr).trim().isEmpty()) continue;
+            String url = element.absUrl(attr);
+            if (isHttpUrl(url) && isSameHost(currentUrl, url) && seen.add(url)) {
+                if (urls.size() >= 1000) throw new IllegalStateException("目录分页过多");
                 urls.add(url);
             }
         }
@@ -498,17 +627,6 @@ public class OnlineBookClient {
         }
     }
 
-    private void addChapterRef(List<OnlineChapterRef> chapters, Set<String> urls, Element element) {
-        String title = OnlineBookResult.clean(element.text());
-        String url = element.absUrl("href");
-        if (!title.isEmpty() && isHttpUrl(url) && urls.add(url)) {
-            OnlineChapterRef chapter = new OnlineChapterRef();
-            chapter.title = title;
-            chapter.url = url;
-            chapters.add(chapter);
-        }
-    }
-
     String downloadChapterContent(OnlineBookSource source, OnlineChapterRef ref, OnlineDownloadCancelToken cancelToken) throws Exception {
         return downloadChapterContent(source, ref, cancelToken, java.util.Collections.emptySet());
     }
@@ -530,11 +648,11 @@ public class OnlineBookClient {
                     if (!visitedPages.add(pageUrl)) {
                         continue;
                     }
-                    Document document = http.get(pageUrl, source, cancelToken);
+                    Document document = http.get(pageUrl, source, cancelToken, source.chapter.timeoutMillis);
                     throwIfCancelled(cancelToken);
                     if (title.isEmpty()) {
                         title = fallback(selectValue(document, source.chapter.title, true), ref.title)
-                                .replaceFirst("\\(\\d+/\\d+\\)$", "").trim();
+                                .replaceFirst("(?:\\(\\d+/\\d+\\)|（第\\d+页）)$", "").trim();
                     }
                     List<String> nextPages = extractChapterPageUrls(document, source, pageUrl, ref.url);
                     String body = extractChapterBody(document, source.chapter);
@@ -591,7 +709,7 @@ public class OnlineBookClient {
         String nextPageInJs = OnlineBookResult.clean(source.chapter.nextPageInJs);
         if (!nextPageInJs.isEmpty()) {
             String nextUrl = resolveNextUrlFromJsRule(document, nextPageInJs, currentUrl);
-            if (shouldFollowChapterPage(document, source, nextUrl, "", firstUrl, currentUrl, false)) {
+            if (shouldFollowChapterPage(document, source, nextUrl, "", firstUrl, currentUrl, source.chapter.sameChapterOnly)) {
                 urls.add(nextUrl);
                 return urls;
             }
@@ -600,7 +718,7 @@ public class OnlineBookClient {
         if (!nextPageRule.isEmpty()) {
             Elements nextElements = selectElements(document, nextPageRule);
             for (Element element : nextElements) {
-                addChapterPageUrl(urls, element, source, currentUrl, firstUrl, false);
+                addChapterPageUrl(urls, element, source, currentUrl, firstUrl, source.chapter.sameChapterOnly);
             }
             return urls;
         }
@@ -654,6 +772,10 @@ public class OnlineBookClient {
     }
 
     private String resolveNextUrlFromJsRule(Document document, String rule, String currentUrl) {
+        if ("keyboardRight".equals(rule)) {
+            String target = OnlineSourceTemplates.keyboardNextPage(document);
+            return target.isEmpty() ? "" : resolveUrl(currentUrl, target);
+        }
         String[] parts = splitJsRule(rule);
         if (parts[0].isEmpty() || parts[1].isEmpty()) {
             return "";
@@ -808,6 +930,13 @@ public class OnlineBookClient {
         Elements elements = selectElements(document, rule.content).clone();
         if (elements.isEmpty()) {
             return "";
+        }
+        if (rule.content.endsWith("@java:writelnBase64")) {
+            String decoded = OnlineSourceTemplates.decodedBody(elements);
+            if (decoded.isEmpty()) return "";
+            Document fragment = Jsoup.parseBodyFragment(decoded);
+            fragment.outputSettings().prettyPrint(false);
+            elements = new Elements(fragment.body());
         }
         if (rule.filterTag != null && !rule.filterTag.trim().isEmpty()) {
             selectElements(elements, rule.filterTag).remove();
@@ -994,12 +1123,6 @@ public class OnlineBookClient {
         }
     }
 
-    private void notifySearchProgress(OnlineSearchProgress progress, String message, int completed, int total) {
-        if (progress != null) {
-            progress.onProgress(message, completed, total);
-        }
-    }
-
     private void throwIfCancelled(OnlineDownloadCancelToken cancelToken) {
         OnlineHttpClient.checkCancelled(cancelToken);
     }
@@ -1008,13 +1131,35 @@ public class OnlineBookClient {
         return FORMAT_EPUB.equalsIgnoreCase(format) ? FORMAT_EPUB : FORMAT_TXT;
     }
 
+    void appendTxt(File previous, File target, List<File> additions, OnlineDownloadCancelToken token) throws Exception {
+        try (FileInputStream input = new FileInputStream(previous);
+             BufferedOutputStream output = new BufferedOutputStream(new FileOutputStream(target))) {
+            byte[] buffer = new byte[16384];
+            for (int size; (size = input.read(buffer)) != -1;) {
+                throwIfCancelled(token);
+                output.write(buffer, 0, size);
+            }
+            for (File chapter : additions) {
+                throwIfCancelled(token);
+                output.write(readText(chapter).getBytes(StandardCharsets.UTF_8));
+                output.write('\n');
+                output.write('\n');
+            }
+        }
+    }
+
     void writeTxt(File file, OnlineBookInfo bookInfo, OnlineBookSource source, String url, List<OnlineChapterRef> toc, List<File> contents, OnlineDownloadCancelToken token) throws Exception {
         try (BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(file), StandardCharsets.UTF_8))) {
             writer.write(bookInfo.title + "\n" + bookInfo.author + "\nsource=" + source.name + "\nurl=" + url + "\n\n");
-            for (File chapter : contents) {
+            for (int i = 0; i < contents.size(); i++) {
                 throwIfCancelled(token);
-                // Chapter files already start with their title; do not duplicate it.
-                writer.write(readText(chapter));
+                String text = readText(contents.get(i));
+                String heading = toc.get(i).title;
+                // Imported TXT chapters omit the heading; downloaded chapters include it.
+                if (toc.get(i).url == null && heading != null && !text.startsWith(heading) && !heading.equals("序章")) {
+                    writer.write(heading + "\n\n");
+                }
+                writer.write(text);
                 writer.write("\n\n");
             }
         }
@@ -1120,7 +1265,7 @@ public class OnlineBookClient {
         }
     }
 
-    private void deleteRecursively(File file) {
+    void deleteRecursively(File file) {
         if (file == null || !file.exists()) {
             return;
         }

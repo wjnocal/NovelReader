@@ -11,6 +11,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase;
 @Database(
         entities = {
                 BookEntity.class,
+                BookOrigin.class,
                 ChapterEntity.class,
                 ReaderSettingsEntity.class,
                 BookmarkEntity.class,
@@ -21,7 +22,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase;
                 SyncTombstoneEntity.class,
                 ReadingEventEntity.class
         },
-        version = 9,
+        version = 10,
         exportSchema = false
 )
 public abstract class AppDatabase extends RoomDatabase {
@@ -145,6 +146,16 @@ public abstract class AppDatabase extends RoomDatabase {
         }
     };
 
+    private static final Migration MIGRATION_9_10 = new Migration(9, 10) {
+        @Override
+        public void migrate(SupportSQLiteDatabase database) {
+            database.execSQL("CREATE TABLE IF NOT EXISTS book_origins ("
+                    + "bookId INTEGER NOT NULL PRIMARY KEY, sourceId TEXT NOT NULL, "
+                    + "bookUrl TEXT NOT NULL, automatic INTEGER NOT NULL, "
+                    + "FOREIGN KEY(bookId) REFERENCES books(id) ON UPDATE NO ACTION ON DELETE CASCADE)");
+        }
+    };
+
     public abstract BookDao bookDao();
 
     public abstract ChapterDao chapterDao();
@@ -173,7 +184,8 @@ public abstract class AppDatabase extends RoomDatabase {
                             context.getApplicationContext(),
                             AppDatabase.class,
                             "novel_reader.db"
-                    ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build();
+                    ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5,
+                            MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build();
                 }
             }
         }

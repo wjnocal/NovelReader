@@ -79,7 +79,7 @@ public class OnlineDownloadTest {
             }
             if (!source.chapter.filterTxt.isEmpty()) java.util.regex.Pattern.compile(source.chapter.filterTxt);
         }
-        assertEquals(25, ids.size());
+        assertEquals(31, ids.size());
     }
 
     @Test public void base64AndShuffledParagraphsAreRestored() {

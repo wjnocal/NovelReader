@@ -729,13 +729,13 @@ public class ReaderActivity extends AppCompatActivity {
     }
 
     private void refreshDownloadedChapters() {
-        if (onlineMode || book == null || book.fileType == null || !book.fileType.startsWith("online-")
-                || isDestroyed() || executor.isShutdown()) return;
+        if (onlineMode || book == null || isDestroyed() || executor.isShutdown()) return;
         executor.execute(() -> {
             List<ChapterEntity> available = database.chapterDao().getForBook(bookId);
             runOnUiThread(() -> {
                 if (isDestroyed() || available.size() <= chapters.size()) return;
                 chapters = available;
+                book.totalChapters = Math.max(book.totalChapters, available.size());
                 // Updating the catalog must not reload the open chapter or move the reading position.
                 chaptersAdapter.submitList(chapters, book.currentChapterIndex);
                 nextButton.setEnabled(book.currentChapterIndex < Math.max(chapters.size(), book.totalChapters) - 1);

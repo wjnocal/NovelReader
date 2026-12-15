@@ -35,6 +35,17 @@ public class SyncRepository {
     private static final String ROOT = "NovelReaderSync/";
     private static final String MANIFEST = ROOT + "manifest.json";
     private static final ReentrantLock SYNC_LOCK = new ReentrantLock();
+
+    /** Keep an archive upload/restore from overlapping the short catalog publication step. */
+    public static void publishBookUpdate(Runnable commit) throws InterruptedException {
+        SYNC_LOCK.lockInterruptibly();
+        try {
+            commit.run();
+        } finally {
+            SYNC_LOCK.unlock();
+        }
+    }
+
     private final Context context;
     private final AppDatabase database;
 
@@ -659,7 +670,7 @@ public class SyncRepository {
                     client.putAtomic(ROOT + "objects/" + archive.sha256 + ".zip", archive.file, null);
                 }
                 book.syncContentHash = archive.sha256;
-                database.bookDao().update(book);
+                database.bookDao().setContentHash(book.id, archive.sha256);
             } finally {
                 archive.file.delete();
             }

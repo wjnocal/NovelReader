@@ -7,6 +7,8 @@ public class OnlineBookSource {
     public String name;
     public String baseUrl;
     public boolean enabled = true;
+    public boolean defaultSelected = true;
+    public boolean mayRequireVerification;
     public boolean needProxy;
     public String comment;
     public SearchRule search = new SearchRule();
@@ -17,6 +19,8 @@ public class OnlineBookSource {
 
     public static class SearchRule {
         public boolean disabled;
+        public boolean stripTitlePrefix;
+        public int timeoutMillis;
         public String url;
         public String method = "get";
         public JSONObject data = new JSONObject();
@@ -33,6 +37,7 @@ public class OnlineBookSource {
     }
 
     public static class BookRule {
+        public int timeoutMillis;
         public String url;
         public String bookName;
         public String author;
@@ -46,12 +51,16 @@ public class OnlineBookSource {
     public static class TocRule {
         public String url;
         public String baseUri;
+        public String list;
+        public int timeoutMillis;
         public String item;
         public String nextPage;
         public boolean desc;
     }
 
     public static class ChapterRule {
+        public int timeoutMillis;
+        public boolean sameChapterOnly;
         public String title;
         public String content;
         public boolean paragraphTagClosed;

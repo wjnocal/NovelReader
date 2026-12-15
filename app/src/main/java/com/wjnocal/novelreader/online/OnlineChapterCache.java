@@ -27,7 +27,8 @@ final class OnlineChapterCache {
         OnlineBookSource.ChapterRule r = source.chapter;
         String identity = "chapter-v2\n" + source.id + "\n" + url + "\n" + title + "\n"
                 + r.title + "\n" + r.content + "\n" + r.filterTxt + "\n" + r.filterTag + "\n"
-                + r.nextPage + "\n" + r.nextPageInJs + "\n" + r.nextChapterLink;
+                + r.nextPage + "\n" + r.nextPageInJs + "\n" + r.nextChapterLink
+                + (r.sameChapterOnly ? "\nsame-chapter" : "");
         return hex(digest(identity.getBytes(StandardCharsets.UTF_8)));
     }
 

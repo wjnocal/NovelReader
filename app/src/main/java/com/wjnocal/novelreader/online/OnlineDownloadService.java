@@ -52,13 +52,14 @@ public class OnlineDownloadService extends Service {
     private OnlineDownloadCancelToken cancelToken;
     private Future<?> worker;
     private long lastProgressNotification;
+    private int updatedChapters;
 
     public interface Listener {
         void onDownloadStatus(String message);
 
         default void onBookAvailable(long bookId) { }
 
-        void onDownloadFinished(long bookId);
+        void onDownloadFinished(long bookId, int updatedChapters);
 
         void onDownloadCancelled();
 
@@ -162,9 +163,11 @@ public class OnlineDownloadService extends Service {
         running = true;
         cancelling = false;
         cancelToken = new OnlineDownloadCancelToken();
+        updatedChapters = -1;
         OnlineDownloadProgress progress = new OnlineDownloadProgress() {
             @Override public void onProgress(String message) { notifyListenerStatus(message); }
             @Override public void onBookAvailable(long bookId) { markReadable(bookId); }
+            @Override public void onBookUpdated(int added) { updatedChapters = added; }
         };
         worker = executor.submit(() -> {
             try {
@@ -223,12 +226,13 @@ public class OnlineDownloadService extends Service {
 
     private void markFinished(long bookId) {
         running = false;
-        currentMessage = "下载完成";
+        currentMessage = updatedChapters < 0 ? "下载完成，已加入书架"
+                : updatedChapters == 0 ? "本书源暂无新章节" : "已更新 " + updatedChapters + " 章";
         stopForeground(false);
-        getNotificationManager().notify(NOTIFICATION_ID, notification("下载完成，已加入书架", false, true));
+        getNotificationManager().notify(NOTIFICATION_ID, notification(currentMessage, false, true));
         Listener active = listener;
         if (active != null) {
-            active.onDownloadFinished(bookId);
+            active.onDownloadFinished(bookId, updatedChapters);
         }
         SyncRepository.requestAutomatic(this);
         stopSelf();
