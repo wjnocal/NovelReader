@@ -14,8 +14,8 @@ android {
         applicationId = "com.wjnocal.novelreader"
         minSdk = 24
         targetSdk = 36
-        versionCode = 3600
-        versionName = "3.600"
+        versionCode = 3501
+        versionName = "3.501"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
