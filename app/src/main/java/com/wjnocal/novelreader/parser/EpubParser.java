@@ -14,6 +14,11 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.net.URLDecoder;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.zip.ZipEntry;
@@ -38,6 +43,9 @@ public class EpubParser {
             book.coverPath = extractCover(zipFile, opf, basePath);
             Map<String, String> titles = readTocTitles(zipFile, opf, basePath, manifest);
             NodeList itemRefs = opf.getElementsByTagName("itemref");
+            List<ParsedChapter> pages = new ArrayList<>();
+            int illustrated = 0, prose = 0, imageCount = 0;
+            String firstImage = null;
             for (int i = 0; i < itemRefs.getLength(); i++) {
                 Node item = itemRefs.item(i);
                 String idRef = attr(item, "idref");
@@ -45,26 +53,99 @@ public class EpubParser {
                 if (href == null || href.trim().isEmpty()) {
                     continue;
                 }
-                String entryPath = normalizePath(basePath + href);
-                ZipEntry entry = zipFile.getEntry(entryPath);
-                if (entry == null) {
-                    continue;
-                }
-                String html = readEntry(zipFile, entryPath);
+                String entryPath = resolveEntry(zipFile, basePath, href);
+                if (entryPath == null) continue;
                 String title = titles.get(normalizeHref(href));
-                String content = htmlToText(html);
+                List<String> images = new ArrayList<>();
+                String html = "";
+                if (raster(entryPath)) {
+                    images.add(entryPath);
+                } else {
+                    html = readEntry(zipFile, entryPath);
+                    org.jsoup.nodes.Document page = Jsoup.parse(html);
+                    for (Element image : page.getAllElements()) {
+                        String tag = image.normalName();
+                        if (!tag.equals("img") && !tag.equals("image") && !tag.endsWith(":image")
+                                && !tag.equals("object")) continue;
+                        String ref = image.attr("src");
+                        if (ref.isEmpty()) ref = image.attr("xlink:href");
+                        if (ref.isEmpty()) ref = image.attr("href");
+                        if (ref.isEmpty()) ref = image.attr("data");
+                        String path = resolveEntry(zipFile, parentPath(entryPath), ref);
+                        if (path != null && raster(path)) images.add(path);
+                    }
+                }
+                String content = html.isEmpty() ? "" : htmlToText(html);
                 if (title == null || title.trim().isEmpty()) {
-                    title = titleFromHtml(html, i + 1);
+                    title = html.isEmpty() ? "" : titleFromHtml(html, i + 1);
                 }
                 if (!content.trim().isEmpty()) {
                     book.chapters.add(new ParsedChapter(title, content));
+                    if (content.length() > 180) prose++;
+                    if (!content.equals(title) && !content.matches("\\d+")) {
+                        pages.add(book.chapters.get(book.chapters.size() - 1));
+                    }
                 }
+                if (!images.isEmpty()) illustrated++;
+                for (String path : images) {
+                    imageCount++;
+                    if (firstImage == null) firstImage = path;
+                    String label = titles.get(normalizeHref(href));
+                    String pageTitle = "第 " + (pages.size() + 1) + " 页";
+                    if (label != null && !label.isEmpty()) pageTitle += " · " + label;
+                    pages.add(new ParsedChapter(pageTitle, "image:" + path));
+                }
+            }
+            // Ordinary novels often have a cover and a few illustrations.
+            boolean imageLed = imageCount >= 2 && imageCount > prose * 3
+                    && (illustrated >= book.chapters.size() || imageCount >= book.chapters.size() * 2);
+            if (imageCount > 0 && (book.chapters.isEmpty() || imageLed)) {
+                book.fileType = "epub-comic";
+                java.util.Set<ParsedChapter> textPages = new java.util.HashSet<>(book.chapters);
+                book.chapters.clear();
+                for (ParsedChapter page : pages) {
+                    book.chapters.add(textPages.contains(page)
+                            ? new ParsedChapter(page.title, "text:" + page.content) : page);
+                }
+                if (book.coverPath == null) book.coverPath = extractImage(zipFile, firstImage);
             }
             if (book.chapters.isEmpty()) {
                 throw new IOException("EPUB 没有可读取的章节");
             }
             return book;
         }
+    }
+
+    private static boolean raster(String path) {
+        return path.toLowerCase(Locale.ROOT).matches(".*\\.(jpe?g|png|webp|gif|bmp|avif)$");
+    }
+
+    // Resolve paths within the ZIP only, including ../Images, fragments and encoded spaces.
+    private static String resolveEntry(ZipFile zip, String base, String ref) {
+        if (ref == null || ref.isEmpty() || ref.startsWith("//") || ref.indexOf(':') >= 0) return null;
+        String raw = ref.split("[?#]", 2)[0];
+        if (raw.isEmpty()) return null;
+        String decoded = raw;
+        try { decoded = URLDecoder.decode(raw.replace("+", "%2B"), "UTF-8"); }
+        catch (IllegalArgumentException | IOException ignored) { }
+        for (String path : new String[]{decoded, raw}) {
+            ArrayDeque<String> parts = new ArrayDeque<>();
+            for (String piece : normalizePath(path.startsWith("/") ? path : base + path).split("/")) {
+                if (piece.isEmpty() || piece.equals(".")) continue;
+                if (piece.equals("..")) {
+                    if (parts.isEmpty()) return null;
+                    parts.removeLast();
+                } else parts.addLast(piece);
+            }
+            StringBuilder joined = new StringBuilder();
+            for (String piece : parts) {
+                if (joined.length() > 0) joined.append('/');
+                joined.append(piece);
+            }
+            String name = joined.toString();
+            if (!name.isEmpty() && zip.getEntry(name) != null) return name;
+        }
+        return null;
     }
 
     private static String findOpfPath(ZipFile zipFile) throws Exception {
@@ -97,12 +178,23 @@ public class EpubParser {
             if (href == null || href.trim().isEmpty()) {
                 return null;
             }
-            String entryPath = normalizePath(basePath + href);
-            byte[] bytes = readEntryBytes(zipFile, entryPath);
-            String extension = extensionFor(href);
+            String entryPath = resolveEntry(zipFile, basePath, href);
+            return entryPath == null ? null : extractImage(zipFile, entryPath);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private static String extractImage(ZipFile zipFile, String entryPath) {
+        try {
+            ZipEntry entry = zipFile.getEntry(entryPath);
+            if (entry == null || entry.getSize() > 32L * 1024 * 1024) return null;
+            String extension = extensionFor(entryPath);
             File coverFile = File.createTempFile("novel_cover_", extension);
-            try (FileOutputStream output = new FileOutputStream(coverFile)) {
-                output.write(bytes);
+            try (InputStream input = zipFile.getInputStream(entry);
+                 FileOutputStream output = new FileOutputStream(coverFile)) {
+                byte[] buffer = new byte[8192];
+                for (int n; (n = input.read(buffer)) != -1;) output.write(buffer, 0, n);
             }
             return coverFile.getAbsolutePath();
         } catch (Exception ignored) {

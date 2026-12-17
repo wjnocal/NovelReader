@@ -35,7 +35,7 @@ public final class OnlineBookUpdates {
         this.client = client;
         for (BookEntity book : database.bookDao().getAll()) {
             String title = OnlineChapterMatcher.title(book.title);
-            if (title.isEmpty() || OnlineChapterMatcher.author(book.author).isEmpty()
+            if ("epub-comic".equals(book.fileType) || title.isEmpty() || OnlineChapterMatcher.author(book.author).isEmpty()
                     || book.totalChapters <= 0 || OnlineDownloadState.isIncomplete(book)) continue;
             shelf.computeIfAbsent(title, ignored -> new ArrayList<>()).add(book);
         }
@@ -102,7 +102,7 @@ public final class OnlineBookUpdates {
         OnlineHttpClient.checkCancelled(token);
         AppDatabase database = AppDatabase.getInstance(context);
         BookEntity book = database.bookDao().getById(expected.id);
-        if (book == null || !stillBound(database, book, origin)
+        if (book == null || "epub-comic".equals(book.fileType) || !stillBound(database, book, origin)
                 || !java.util.Objects.equals(book.title, expected.title)
                 || !java.util.Objects.equals(book.author, expected.author)
                 || (origin == null && OnlineChapterMatcher.author(book.author).isEmpty())

@@ -1882,10 +1882,11 @@ public class MainActivity extends AppCompatActivity {
                 int progressPercent = book.totalChapters == 0 ? 0 : Math.round(chapterNumber * 100f / book.totalChapters);
                 StringBuilder details = new StringBuilder();
                 details.append("作者：").append(safeText(book.author).isEmpty() ? "未知" : book.author).append("\n");
-                details.append("类型：").append(safeText(book.fileType).toUpperCase(Locale.US)).append("\n");
+                boolean comic = "epub-comic".equals(book.fileType);
+                details.append("类型：").append(comic ? "EPUB 漫画" : safeText(book.fileType).toUpperCase(Locale.US)).append("\n");
                 if (origin != null) details.append("原书源：").append(sourceName).append("\n");
                 details.append("分类：").append(normalizeCategory(book.category)).append("\n");
-                details.append("章节：").append(chapterNumber).append("/").append(book.totalChapters).append("\n");
+                details.append(comic ? "页码：" : "章节：").append(chapterNumber).append("/").append(book.totalChapters).append("\n");
                 details.append("进度：").append(progressPercent).append("%").append("\n");
                 details.append("状态：").append(book.finishedAt > 0 ? "已读" : "在读").append("\n");
                 details.append("预计剩余阅读时间：").append(formatEstimatedRemaining(book)).append("\n");

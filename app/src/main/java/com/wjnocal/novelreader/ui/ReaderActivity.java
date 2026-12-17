@@ -136,6 +136,7 @@ public class ReaderActivity extends AppCompatActivity {
     private String pendingNotesExportText;
     private long bookId;
     private BookEntity book;
+    private ComicReaderView comicReader;
     private List<ChapterEntity> chapters = new ArrayList<>();
     private List<PageInfo> currentPages = new ArrayList<>();
     private List<BookmarkEntity> bookmarks = new ArrayList<>();
@@ -339,7 +340,8 @@ public class ReaderActivity extends AppCompatActivity {
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
             if (event == null || event.getRepeatCount() == 0) {
-                handleVolumePageKey(keyCode);
+                if (comicReader != null) comicReader.turn(keyCode == KeyEvent.KEYCODE_VOLUME_DOWN ? 1 : -1);
+                else handleVolumePageKey(keyCode);
             }
             return true;
         }
@@ -348,6 +350,7 @@ public class ReaderActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        if (comicReader != null) comicReader.close();
         database.getInvalidationTracker().removeObserver(downloadedChaptersObserver);
         statusHandler.removeCallbacks(refreshDownloadedChaptersRunnable);
         statusHandler.removeCallbacks(statusRunnable);
@@ -704,6 +707,23 @@ public class ReaderActivity extends AppCompatActivity {
                     finish();
                     return;
                 }
+                if (isFinishing() || isDestroyed()) return;
+                if ("epub-comic".equals(book.fileType)) {
+                    if (book.originalFilePath == null || book.originalFilePath.isEmpty()) {
+                        Toast.makeText(this, "漫画原文件缺失，请重新绑定 EPUB", Toast.LENGTH_LONG).show();
+                        finish();
+                        return;
+                    }
+                    comicReader = new ComicReaderView(this, book, chapters, page -> {
+                        book.currentChapterIndex = page;
+                        book.currentPageIndex = 0;
+                        book.currentPageStartOffset = 0;
+                        saveProgress();
+                    });
+                    setContentView(comicReader);
+                    hideSystemBars();
+                    return;
+                }
                 drawerBookTitle.setText(book.title);
                 applyReaderSettings();
                 refreshDrawerLists();
@@ -729,7 +749,7 @@ public class ReaderActivity extends AppCompatActivity {
     }
 
     private void refreshDownloadedChapters() {
-        if (onlineMode || book == null || isDestroyed() || executor.isShutdown()) return;
+        if (onlineMode || book == null || "epub-comic".equals(book.fileType) || isDestroyed() || executor.isShutdown()) return;
         executor.execute(() -> {
             List<ChapterEntity> available = database.chapterDao().getForBook(bookId);
             runOnUiThread(() -> {
@@ -2439,7 +2459,7 @@ public class ReaderActivity extends AppCompatActivity {
         if (onlineMode || book == null) {
             return;
         }
-        if (isPagedMode()) {
+        if (comicReader != null || isPagedMode()) {
             book.scrollY = 0;
         } else {
             book.scrollY = scrollView == null ? book.scrollY : scrollView.getScrollY();
@@ -4042,7 +4062,7 @@ public class ReaderActivity extends AppCompatActivity {
         }
     }
 
-    private static String readText(File file) throws Exception {
+    static String readText(File file) throws Exception {
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         byte[] buffer = new byte[8192];
         try (FileInputStream input = new FileInputStream(file)) {

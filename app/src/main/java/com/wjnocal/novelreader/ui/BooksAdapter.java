@@ -315,7 +315,15 @@ public class BooksAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
     private static void bindBookCover(BookViewHolder holder, BookEntity book) {
         File coverFile = book.coverPath == null || book.coverPath.trim().isEmpty() ? null : new File(book.coverPath);
         if (coverFile != null && coverFile.exists() && holder.coverImage != null) {
-            holder.coverImage.setImageBitmap(BitmapFactory.decodeFile(coverFile.getAbsolutePath()));
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(coverFile.getAbsolutePath(), options);
+            options.inSampleSize = 1;
+            while (Math.max(options.outWidth, options.outHeight) / options.inSampleSize > 768) {
+                options.inSampleSize *= 2;
+            }
+            options.inJustDecodeBounds = false;
+            holder.coverImage.setImageBitmap(BitmapFactory.decodeFile(coverFile.getAbsolutePath(), options));
             holder.coverImage.setVisibility(View.VISIBLE);
             holder.coverTitle.setText("");
         } else {
