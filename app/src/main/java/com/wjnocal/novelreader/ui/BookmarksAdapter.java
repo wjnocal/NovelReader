@@ -43,11 +43,11 @@ public class BookmarksAdapter extends RecyclerView.Adapter<BookmarksAdapter.Book
     public void onBindViewHolder(@NonNull BookmarkViewHolder holder, int position) {
         BookmarkEntity bookmark = bookmarks.get(position);
         holder.title.setText(bookmark.chapterTitle);
-        holder.title.setTextColor(0xFF222222);
+        holder.title.setTextColor(com.wjnocal.novelreader.Ink.TEXT);
         holder.meta.setText("第 " + (bookmark.pageIndex + 1) + " 页");
-        holder.meta.setTextColor(0xFF666666);
+        holder.meta.setTextColor(com.wjnocal.novelreader.Ink.MUTED);
         holder.summary.setText(bookmark.summary);
-        holder.summary.setTextColor(0xFF333333);
+        holder.summary.setTextColor(com.wjnocal.novelreader.Ink.TEXT);
         holder.itemView.setBackgroundColor(0x00000000);
         holder.itemView.setOnClickListener(v -> listener.onBookmarkClick(bookmark));
     }

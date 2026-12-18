@@ -8,10 +8,7 @@ import com.wjnocal.novelreader.online.OnlineBookResult;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import java.lang.reflect.Constructor;
-import java.lang.reflect.Field;
-import java.lang.reflect.Method;
-import java.util.Collections;
+import java.util.ArrayList;
 import java.util.List;
 
 import static androidx.test.espresso.Espresso.onView;
@@ -24,6 +21,8 @@ import static org.hamcrest.Matchers.not;
 
 @RunWith(AndroidJUnit4.class)
 public class OnlineSearchVersionDialogTest {
+    @org.junit.Before public void foreground() throws Exception { ReadingWindowTest.foreground(); }
+
     @Test
     public void longVersionListCanScrollToLastSourceAndBack() {
         verifyVersionDialog(19);
@@ -50,32 +49,17 @@ public class OnlineSearchVersionDialogTest {
         }
     }
 
-    @SuppressWarnings("unchecked")
     private static void populateResults(OnlineSearchActivity activity, int count) {
-        try {
-            Class<?> groupClass = Class.forName(OnlineSearchActivity.class.getName() + "$ResultGroup");
-            Constructor<?> constructor = groupClass.getDeclaredConstructor();
-            constructor.setAccessible(true);
-            Object group = constructor.newInstance();
-            Field title = groupClass.getDeclaredField("title");
-            title.setAccessible(true);
-            title.set(group, "滚动测试小说");
-            Field versionsField = groupClass.getDeclaredField("versions");
-            versionsField.setAccessible(true);
-            List<OnlineBookResult> versions = (List<OnlineBookResult>) versionsField.get(group);
-            for (int i = 1; i <= count; i++) {
-                OnlineBookResult result = new OnlineBookResult();
-                result.sourceName = "测试书源" + i;
-                result.author = "测试作者";
-                result.latestChapter = "第一章";
-                versions.add(result);
-            }
-            Method renderResults = OnlineSearchActivity.class.getDeclaredMethod("renderResults", List.class);
-            renderResults.setAccessible(true);
-            renderResults.invoke(activity, Collections.singletonList(group));
-        } catch (ReflectiveOperationException e) {
-            throw new AssertionError("无法创建书源版本测试数据", e);
+        List<OnlineSearchActivity.RankedVersion> batch = new ArrayList<>();
+        for (int i = 1; i <= count; i++) {
+            OnlineBookResult result = new OnlineBookResult();
+            result.bookName = "滚动测试小说";
+            result.sourceName = "测试书源" + i;
+            result.author = "测试作者";
+            result.latestChapter = "第一章";
+            batch.add(new OnlineSearchActivity.RankedVersion(result, result.bookName, count-i, false));
         }
+        activity.mergeResults(batch, null, null);
     }
 
     private static String sourceText(int index) {

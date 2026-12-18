@@ -14,6 +14,9 @@ public interface ChapterDao {
     @Query("SELECT * FROM chapters WHERE bookId = :bookId AND chapterIndex = :chapterIndex LIMIT 1")
     ChapterEntity getByIndex(long bookId, int chapterIndex);
 
+    @Query("SELECT COUNT(*) FROM chapters WHERE bookId = :bookId")
+    int countForBook(long bookId);
+
     @Insert
     void insertAll(List<ChapterEntity> chapters);
 

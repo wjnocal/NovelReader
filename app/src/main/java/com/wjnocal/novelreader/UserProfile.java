@@ -123,7 +123,7 @@ public final class UserProfile {
             avatarView.setText(avatarInitial(context));
             GradientDrawable background = new GradientDrawable();
             background.setShape(GradientDrawable.OVAL);
-            background.setColor(0xFF8A9A90);
+            background.setColor(Ink.FILL);
             avatarView.setBackground(background);
         }
     }

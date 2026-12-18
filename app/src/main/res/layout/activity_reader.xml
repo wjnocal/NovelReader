@@ -16,6 +16,11 @@
             android:layout_height="match_parent"
             android:fillViewport="true">
 
+            <LinearLayout
+                android:id="@+id/readingStack"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
             <TextView
                 android:id="@+id/chapterContent"
                 android:layout_width="match_parent"
@@ -25,6 +30,7 @@
                 android:paddingEnd="22dp"
                 android:paddingBottom="48dp"
                 android:textIsSelectable="false" />
+            </LinearLayout>
         </ScrollView>
 
         <TextView
@@ -37,6 +43,18 @@
             android:paddingBottom="48dp"
             android:textIsSelectable="false"
             android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/readerPosition"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom"
+            android:layout_marginHorizontal="68dp"
+            android:layout_marginBottom="12dp"
+            android:gravity="center"
+            android:textSize="12sp"
+            android:maxLines="1"
+            android:ellipsize="end" />
 
         <TextView
             android:id="@+id/readerTime"
@@ -59,9 +77,10 @@
         <LinearLayout
             android:id="@+id/readerToolbar"
             android:layout_width="match_parent"
-            android:layout_height="88dp"
+            android:layout_height="96dp"
+            android:paddingTop="38dp"
             android:layout_gravity="top"
-            android:background="#E61E1A19"
+            android:background="#FC25262B"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingStart="18dp"
@@ -73,9 +92,9 @@
                 android:layout_width="64dp"
                 android:layout_height="48dp"
                 android:gravity="center_vertical"
-                android:text="退出"
+                android:text="‹  返回"
                 android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-                android:textColor="#F0ECE6" />
+                android:textColor="#FCFBF5" />
 
             <TextView
                 android:id="@+id/chapterTitle"
@@ -86,7 +105,7 @@
                 android:gravity="center"
                 android:maxLines="1"
                 android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-                android:textColor="#F0ECE6"
+                android:textColor="#FCFBF5"
                 android:textStyle="bold" />
 
             <Space
@@ -97,9 +116,9 @@
         <LinearLayout
             android:id="@+id/chapterNav"
             android:layout_width="match_parent"
-            android:layout_height="220dp"
+            android:layout_height="226dp"
             android:layout_gravity="bottom"
-            android:background="#E61E1A19"
+            android:background="#FC25262B"
             android:orientation="vertical"
             android:paddingStart="22dp"
             android:paddingTop="16dp"
@@ -120,7 +139,7 @@
                     android:gravity="center"
                     android:text="上一章"
                     android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
-                    android:textColor="#D8D0C8" />
+                    android:textColor="#EEEEF2" />
 
                 <ProgressBar
                     android:id="@+id/novelProgressBar"
@@ -130,8 +149,8 @@
                     android:layout_weight="1"
                     android:max="10000"
                     android:progress="0"
-                    android:progressTint="#F0ECE6"
-                    android:progressBackgroundTint="#5F5A55" />
+                    android:progressTint="#FCFBF5"
+                    android:progressBackgroundTint="#63646A" />
 
                 <TextView
                     android:id="@+id/nextChapterButton"
@@ -140,7 +159,7 @@
                     android:gravity="center"
                     android:text="下一章"
                     android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
-                    android:textColor="#D8D0C8" />
+                    android:textColor="#EEEEF2" />
             </LinearLayout>
 
             <TextView
@@ -149,7 +168,7 @@
                 android:layout_height="28dp"
                 android:gravity="center"
                 android:textAppearance="@style/TextAppearance.Material3.BodySmall"
-                android:textColor="#D8D0C8" />
+                android:textColor="#EEEEF2" />
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -163,7 +182,7 @@
                     android:gravity="center_vertical"
                     android:text="亮度"
                     android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
-                    android:textColor="#D8D0C8" />
+                    android:textColor="#EEEEF2" />
 
                 <SeekBar
                     android:id="@+id/brightnessSeekBar"
@@ -172,8 +191,8 @@
                     android:layout_weight="1"
                     android:max="100"
                     android:progress="50"
-                    android:progressTint="#F0ECE6"
-                    android:thumbTint="#F0ECE6" />
+                    android:progressTint="#FCFBF5"
+                    android:thumbTint="#FCFBF5" />
             </LinearLayout>
 
             <LinearLayout
@@ -190,7 +209,7 @@
                     android:gravity="center"
                     android:text="收藏"
                     android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-                    android:textColor="#D8D0C8" />
+                    android:textColor="#EEEEF2" />
 
                 <TextView
                     android:id="@+id/catalogButton"
@@ -200,7 +219,7 @@
                     android:gravity="center"
                     android:text="目录"
                     android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-                    android:textColor="#D8D0C8" />
+                    android:textColor="#EEEEF2" />
 
                 <TextView
                     android:id="@+id/settingsButton"
@@ -210,16 +229,16 @@
                     android:gravity="center"
                     android:text="设置"
                     android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-                    android:textColor="#D8D0C8" />
+                    android:textColor="#EEEEF2" />
             </LinearLayout>
         </LinearLayout>
 
         <LinearLayout
             android:id="@+id/settingsPanel"
             android:layout_width="match_parent"
-            android:layout_height="360dp"
+            android:layout_height="440dp"
             android:layout_gravity="bottom"
-            android:background="#F01E1A19"
+            android:background="#FC25262B"
             android:orientation="vertical"
             android:paddingStart="24dp"
             android:paddingTop="18dp"
@@ -246,7 +265,7 @@
                         android:layout_height="30dp"
                         android:text="阅读设置"
                         android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-                        android:textColor="#F0ECE6"
+                        android:textColor="#FCFBF5"
                         android:textStyle="bold" />
 
                     <LinearLayout
@@ -261,11 +280,11 @@
                             android:layout_height="36dp"
                             android:layout_marginEnd="6dp"
                             android:layout_weight="1"
-                            android:background="#5F5A5A"
+                            android:background="#46474B"
                             android:gravity="center"
                             android:text="翻页"
                             android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
-                            android:textColor="#F0ECE6" />
+                            android:textColor="#FCFBF5" />
 
                         <TextView
                             android:id="@+id/scrollModeButton"
@@ -273,11 +292,11 @@
                             android:layout_height="36dp"
                             android:layout_marginStart="6dp"
                             android:layout_weight="1"
-                            android:background="#5F5A5A"
+                            android:background="#46474B"
                             android:gravity="center"
                             android:text="滚动"
                             android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
-                            android:textColor="#F0ECE6" />
+                            android:textColor="#FCFBF5" />
                     </LinearLayout>
 
                     <TextView
@@ -286,19 +305,19 @@
                         android:layout_height="24dp"
                         android:text="选择分章关键词"
                         android:textAppearance="@style/TextAppearance.Material3.BodySmall"
-                        android:textColor="#D8D0C8" />
+                        android:textColor="#EEEEF2" />
 
                     <TextView
                         android:id="@+id/chapterSplitButton"
                         android:layout_width="match_parent"
                         android:layout_height="38dp"
-                        android:background="#5F5A5A"
+                        android:background="#46474B"
                         android:gravity="center_vertical"
                         android:paddingStart="14dp"
                         android:paddingEnd="14dp"
                         android:text="默认（第X章/第x章）"
                         android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
-                        android:textColor="#F0ECE6" />
+                        android:textColor="#FCFBF5" />
 
                     <TextView
                         android:id="@+id/textSizeLabel"
@@ -306,7 +325,7 @@
                         android:layout_height="24dp"
                         android:text="字号：19"
                         android:textAppearance="@style/TextAppearance.Material3.BodySmall"
-                        android:textColor="#D8D0C8" />
+                        android:textColor="#EEEEF2" />
 
                     <SeekBar
                         android:id="@+id/textSizeSeekBar"
@@ -314,8 +333,8 @@
                         android:layout_height="36dp"
                         android:max="16"
                         android:progress="5"
-                        android:progressTint="#F0ECE6"
-                        android:thumbTint="#F0ECE6" />
+                        android:progressTint="#FCFBF5"
+                        android:thumbTint="#FCFBF5" />
 
                     <TextView
                         android:id="@+id/lineSpacingLabel"
@@ -323,7 +342,7 @@
                         android:layout_height="24dp"
                         android:text="行距：1.5"
                         android:textAppearance="@style/TextAppearance.Material3.BodySmall"
-                        android:textColor="#D8D0C8" />
+                        android:textColor="#EEEEF2" />
 
                     <SeekBar
                         android:id="@+id/lineSpacingSeekBar"
@@ -331,15 +350,15 @@
                         android:layout_height="36dp"
                         android:max="10"
                         android:progress="3"
-                        android:progressTint="#F0ECE6"
-                        android:thumbTint="#F0ECE6" />
+                        android:progressTint="#FCFBF5"
+                        android:thumbTint="#FCFBF5" />
 
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="24dp"
                         android:text="字体"
                         android:textAppearance="@style/TextAppearance.Material3.BodySmall"
-                        android:textColor="#D8D0C8" />
+                        android:textColor="#EEEEF2" />
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -353,11 +372,11 @@
                             android:layout_height="36dp"
                             android:layout_marginEnd="6dp"
                             android:layout_weight="1"
-                            android:background="#5F5A5A"
+                            android:background="#46474B"
                             android:gravity="center"
                             android:text="系统"
                             android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
-                            android:textColor="#F0ECE6" />
+                            android:textColor="#FCFBF5" />
 
                         <TextView
                             android:id="@+id/serifFontButton"
@@ -366,11 +385,11 @@
                             android:layout_marginStart="6dp"
                             android:layout_marginEnd="6dp"
                             android:layout_weight="1"
-                            android:background="#5F5A5A"
+                            android:background="#46474B"
                             android:gravity="center"
                             android:text="衬线"
                             android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
-                            android:textColor="#F0ECE6" />
+                            android:textColor="#FCFBF5" />
 
                         <TextView
                             android:id="@+id/monoFontButton"
@@ -378,11 +397,11 @@
                             android:layout_height="36dp"
                             android:layout_marginStart="6dp"
                             android:layout_weight="1"
-                            android:background="#5F5A5A"
+                            android:background="#46474B"
                             android:gravity="center"
                             android:text="等宽"
                             android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
-                            android:textColor="#F0ECE6" />
+                            android:textColor="#FCFBF5" />
                     </LinearLayout>
 
                     <TextView
@@ -391,7 +410,7 @@
                         android:layout_height="24dp"
                         android:text="段距：0"
                         android:textAppearance="@style/TextAppearance.Material3.BodySmall"
-                        android:textColor="#D8D0C8" />
+                        android:textColor="#EEEEF2" />
 
                     <SeekBar
                         android:id="@+id/paragraphSpacingSeekBar"
@@ -399,8 +418,8 @@
                         android:layout_height="36dp"
                         android:max="12"
                         android:progress="0"
-                        android:progressTint="#F0ECE6"
-                        android:thumbTint="#F0ECE6" />
+                        android:progressTint="#FCFBF5"
+                        android:thumbTint="#FCFBF5" />
 
                     <TextView
                         android:id="@+id/firstLineIndentLabel"
@@ -408,7 +427,7 @@
                         android:layout_height="24dp"
                         android:text="首行缩进：2字"
                         android:textAppearance="@style/TextAppearance.Material3.BodySmall"
-                        android:textColor="#D8D0C8" />
+                        android:textColor="#EEEEF2" />
 
                     <SeekBar
                         android:id="@+id/firstLineIndentSeekBar"
@@ -416,8 +435,8 @@
                         android:layout_height="36dp"
                         android:max="4"
                         android:progress="2"
-                        android:progressTint="#F0ECE6"
-                        android:thumbTint="#F0ECE6" />
+                        android:progressTint="#FCFBF5"
+                        android:thumbTint="#FCFBF5" />
 
                     <TextView
                         android:id="@+id/pageMarginLabel"
@@ -425,7 +444,7 @@
                         android:layout_height="24dp"
                         android:text="页边距：22"
                         android:textAppearance="@style/TextAppearance.Material3.BodySmall"
-                        android:textColor="#D8D0C8" />
+                        android:textColor="#EEEEF2" />
 
                     <SeekBar
                         android:id="@+id/pageMarginSeekBar"
@@ -433,15 +452,15 @@
                         android:layout_height="36dp"
                         android:max="28"
                         android:progress="10"
-                        android:progressTint="#F0ECE6"
-                        android:thumbTint="#F0ECE6" />
+                        android:progressTint="#FCFBF5"
+                        android:thumbTint="#FCFBF5" />
 
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="24dp"
                         android:text="翻页方式"
                         android:textAppearance="@style/TextAppearance.Material3.BodySmall"
-                        android:textColor="#D8D0C8" />
+                        android:textColor="#EEEEF2" />
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -455,11 +474,11 @@
                             android:layout_height="36dp"
                             android:layout_marginEnd="6dp"
                             android:layout_weight="1"
-                            android:background="#5F5A5A"
+                            android:background="#46474B"
                             android:gravity="center"
                             android:text="滑动"
                             android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
-                            android:textColor="#F0ECE6" />
+                            android:textColor="#FCFBF5" />
 
                         <TextView
                             android:id="@+id/simulatedTurnButton"
@@ -467,11 +486,11 @@
                             android:layout_height="36dp"
                             android:layout_marginStart="6dp"
                             android:layout_weight="1"
-                            android:background="#5F5A5A"
+                            android:background="#46474B"
                             android:gravity="center"
                             android:text="仿真"
                             android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
-                            android:textColor="#F0ECE6" />
+                            android:textColor="#FCFBF5" />
                     </LinearLayout>
 
                     <LinearLayout
@@ -486,11 +505,11 @@
                             android:layout_height="36dp"
                             android:layout_marginEnd="6dp"
                             android:layout_weight="1"
-                            android:background="#5F5A5A"
+                            android:background="#46474B"
                             android:gravity="center"
                             android:text="浅色"
                             android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
-                            android:textColor="#F0ECE6" />
+                            android:textColor="#FCFBF5" />
 
                         <TextView
                             android:id="@+id/darkThemeButton"
@@ -499,11 +518,11 @@
                             android:layout_marginStart="6dp"
                             android:layout_marginEnd="6dp"
                             android:layout_weight="1"
-                            android:background="#5F5A5A"
+                            android:background="#46474B"
                             android:gravity="center"
                             android:text="深色"
                             android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
-                            android:textColor="#F0ECE6" />
+                            android:textColor="#FCFBF5" />
 
                         <TextView
                             android:id="@+id/eyeThemeButton"
@@ -511,11 +530,11 @@
                             android:layout_height="36dp"
                             android:layout_marginStart="6dp"
                             android:layout_weight="1"
-                            android:background="#5F5A5A"
+                            android:background="#46474B"
                             android:gravity="center"
                             android:text="护眼"
                             android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
-                            android:textColor="#F0ECE6" />
+                            android:textColor="#FCFBF5" />
                     </LinearLayout>
 
                     <LinearLayout
@@ -530,11 +549,11 @@
                             android:layout_height="36dp"
                             android:layout_marginEnd="6dp"
                             android:layout_weight="1"
-                            android:background="#5F5A5A"
+                            android:background="#46474B"
                             android:gravity="center"
                             android:text="纸张"
                             android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
-                            android:textColor="#F0ECE6" />
+                            android:textColor="#FCFBF5" />
 
                         <TextView
                             android:id="@+id/grayThemeButton"
@@ -543,11 +562,11 @@
                             android:layout_marginStart="6dp"
                             android:layout_marginEnd="6dp"
                             android:layout_weight="1"
-                            android:background="#5F5A5A"
+                            android:background="#46474B"
                             android:gravity="center"
                             android:text="灰白"
                             android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
-                            android:textColor="#F0ECE6" />
+                            android:textColor="#FCFBF5" />
 
                         <TextView
                             android:id="@+id/greenThemeButton"
@@ -555,11 +574,11 @@
                             android:layout_height="36dp"
                             android:layout_marginStart="6dp"
                             android:layout_weight="1"
-                            android:background="#5F5A5A"
+                            android:background="#46474B"
                             android:gravity="center"
                             android:text="墨绿"
                             android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
-                            android:textColor="#F0ECE6" />
+                            android:textColor="#FCFBF5" />
                     </LinearLayout>
 
                     <TextView
@@ -598,7 +617,7 @@
                 android:paddingEnd="16dp"
                 android:text="默认（第X章/第x章）"
                 android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
-                android:textColor="#F0ECE6" />
+                android:textColor="#FCFBF5" />
 
             <TextView
                 android:id="@+id/chapterSplitChineseOption"
@@ -609,7 +628,7 @@
                 android:paddingEnd="16dp"
                 android:text="第X章（第一章）"
                 android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
-                android:textColor="#F0ECE6" />
+                android:textColor="#FCFBF5" />
 
             <TextView
                 android:id="@+id/chapterSplitArabicOption"
@@ -620,7 +639,7 @@
                 android:paddingEnd="16dp"
                 android:text="第x章（第1章）"
                 android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
-                android:textColor="#F0ECE6" />
+                android:textColor="#FCFBF5" />
 
             <TextView
                 android:id="@+id/chapterSplitMarkOption"
@@ -631,7 +650,7 @@
                 android:paddingEnd="16dp"
                 android:text="x、（1、）"
                 android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
-                android:textColor="#F0ECE6" />
+                android:textColor="#FCFBF5" />
 
             <TextView
                 android:id="@+id/chapterSplitChapterOption"
@@ -642,7 +661,7 @@
                 android:paddingEnd="16dp"
                 android:text="chapter x（chapter1）"
                 android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
-                android:textColor="#F0ECE6" />
+                android:textColor="#FCFBF5" />
 
             <TextView
                 android:id="@+id/chapterSplitSectionOption"
@@ -653,7 +672,7 @@
                 android:paddingEnd="16dp"
                 android:text="第X节/第x节"
                 android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
-                android:textColor="#F0ECE6" />
+                android:textColor="#FCFBF5" />
 
             <TextView
                 android:id="@+id/chapterSplitVolumeOption"
@@ -664,7 +683,7 @@
                 android:paddingEnd="16dp"
                 android:text="第X卷/第x卷"
                 android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
-                android:textColor="#F0ECE6" />
+                android:textColor="#FCFBF5" />
 
             <TextView
                 android:id="@+id/chapterSplitPrologueOption"
@@ -675,7 +694,7 @@
                 android:paddingEnd="16dp"
                 android:text="序章/楔子/后记"
                 android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
-                android:textColor="#F0ECE6" />
+                android:textColor="#FCFBF5" />
         </LinearLayout>
     </FrameLayout>
 
@@ -810,12 +829,23 @@
             android:paddingTop="18dp"
             android:visibility="gone" />
 
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/catalogRecyclerView"
+        <FrameLayout
+            android:id="@+id/catalogPane"
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_weight="1"
-            android:clipToPadding="false"
-            android:paddingTop="18dp" />
+            android:layout_marginEnd="-12dp"
+            android:layout_weight="1">
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/catalogRecyclerView"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:paddingEnd="36dp"
+                android:paddingTop="12dp"
+                android:clipToPadding="false" />
+            <com.wjnocal.novelreader.ui.CatalogRail
+                android:id="@+id/catalogRail"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
+        </FrameLayout>
     </LinearLayout>
 </androidx.drawerlayout.widget.DrawerLayout>

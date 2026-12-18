@@ -2,6 +2,7 @@
 <androidx.coordinatorlayout.widget.CoordinatorLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/main"
+    android:background="@color/ui_page"
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
@@ -11,10 +12,12 @@
         android:layout_height="match_parent"
         android:contentDescription="@null"
         android:scaleType="centerCrop"
-        android:src="@drawable/bookshelf_bg" />
+        android:src="@null" />
 
     <LinearLayout
         android:id="@+id/mainContent"
+        android:clipToPadding="false"
+        android:clipChildren="false"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical"
@@ -34,8 +37,8 @@
                 android:layout_height="wrap_content"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingTop="24dp"
-                android:paddingBottom="16dp">
+                android:paddingTop="14dp"
+                android:paddingBottom="12dp">
 
                 <TextView
                     android:id="@+id/groupBackButton"
@@ -44,7 +47,7 @@
                     android:gravity="center_vertical"
                     android:text="‹ 返回"
                     android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-                    android:textColor="#111111"
+                    android:textColor="@color/ui_text"
                     android:textStyle="bold"
                     android:visibility="gone" />
 
@@ -56,14 +59,14 @@
                     android:gravity="center_vertical"
                     android:text="累计阅读0分钟"
                     android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-                    android:textColor="#111111" />
+                    android:textColor="@color/ui_text" />
 
                 <TextView
                     android:id="@+id/readingStreakBadge"
                     android:layout_width="72dp"
                     android:layout_height="30dp"
                     android:layout_marginEnd="8dp"
-                    android:background="#DDB95A52"
+                    android:background="#DE424248"
                     android:gravity="center"
                     android:text="连续0天"
                     android:textColor="#FFFFFF"
@@ -79,7 +82,7 @@
                     android:gravity="center_vertical"
                     android:maxLines="1"
                     android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-                    android:textColor="#111111"
+                    android:textColor="@color/ui_text"
                     android:textStyle="bold"
                     android:visibility="gone" />
 
@@ -89,7 +92,7 @@
                     android:layout_height="44dp"
                     android:gravity="center"
                     android:text="◷"
-                    android:textColor="#111111"
+                    android:textColor="@color/ui_text"
                     android:textSize="34sp" />
 
                 <TextView
@@ -98,7 +101,7 @@
                     android:layout_height="44dp"
                     android:gravity="center"
                     android:text="⌕"
-                    android:textColor="#111111"
+                    android:textColor="@color/ui_text"
                     android:textSize="34sp" />
 
                 <TextView
@@ -107,7 +110,7 @@
                     android:layout_height="44dp"
                     android:gravity="center"
                     android:text="···"
-                    android:textColor="#111111"
+                    android:textColor="@color/ui_text"
                     android:textSize="34sp" />
             </LinearLayout>
 
@@ -128,7 +131,7 @@
                     android:gravity="center_vertical"
                     android:text="取消"
                     android:textAppearance="@style/TextAppearance.Material3.BodyLarge"
-                    android:textColor="#111111" />
+                    android:textColor="@color/ui_text" />
 
                 <TextView
                     android:id="@+id/selectedCountText"
@@ -138,7 +141,7 @@
                     android:gravity="center"
                     android:text="已选择 1 本"
                     android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-                    android:textColor="#111111"
+                    android:textColor="@color/ui_text"
                     android:textStyle="bold" />
 
                 <TextView
@@ -148,7 +151,7 @@
                     android:gravity="center"
                     android:text="分组"
                     android:textAppearance="@style/TextAppearance.Material3.BodyLarge"
-                    android:textColor="#111111"
+                    android:textColor="@color/ui_text"
                     android:textStyle="bold" />
 
                 <TextView
@@ -158,7 +161,7 @@
                     android:gravity="center"
                     android:text="已读"
                     android:textAppearance="@style/TextAppearance.Material3.BodyLarge"
-                    android:textColor="#111111"
+                    android:textColor="@color/ui_text"
                     android:textStyle="bold" />
 
                 <TextView
@@ -168,7 +171,7 @@
                     android:gravity="center"
                     android:text="在读"
                     android:textAppearance="@style/TextAppearance.Material3.BodyLarge"
-                    android:textColor="#111111"
+                    android:textColor="@color/ui_text"
                     android:textStyle="bold" />
 
                 <TextView
@@ -178,7 +181,7 @@
                     android:gravity="end|center_vertical"
                     android:text="删除"
                     android:textAppearance="@style/TextAppearance.Material3.BodyLarge"
-                    android:textColor="#B95A52"
+                    android:textColor="@color/ui_text"
                     android:textStyle="bold" />
             </LinearLayout>
 
@@ -187,7 +190,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="center"
-                android:paddingTop="80dp"
+                android:paddingTop="16dp"
                 android:text="@string/empty_bookshelf"
                 android:textAppearance="@style/TextAppearance.Material3.BodyLarge"
                 android:visibility="gone" />
@@ -208,7 +211,7 @@
             android:layout_height="0dp"
             android:layout_weight="1"
             android:clipToPadding="false"
-            android:paddingTop="32dp"
+            android:paddingTop="16dp"
             android:paddingBottom="18dp"
             android:visibility="gone">
 
@@ -230,7 +233,7 @@
                         android:layout_weight="1"
                         android:text="主页"
                         android:textAppearance="@style/TextAppearance.Material3.HeadlineMedium"
-                        android:textColor="#111111"
+                        android:textColor="@color/ui_text"
                         android:textStyle="bold" />
 
                     <TextView
@@ -251,7 +254,7 @@
                     android:layout_marginTop="8dp"
                     android:text="今日目标 0/30分钟 · 0%"
                     android:textAppearance="@style/TextAppearance.Material3.BodyLarge"
-                    android:textColor="#111111" />
+                    android:textColor="@color/ui_text" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -275,7 +278,7 @@
                             android:layout_height="wrap_content"
                             android:text="0本"
                             android:textAppearance="@style/TextAppearance.Material3.TitleLarge"
-                            android:textColor="#111111"
+                            android:textColor="@color/ui_text"
                             android:textStyle="bold" />
 
                         <TextView
@@ -283,7 +286,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
                             android:text="全部书籍"
-                            android:textColor="#111111"
+                            android:textColor="@color/ui_text"
                             android:textSize="13sp" />
                     </LinearLayout>
 
@@ -300,7 +303,7 @@
                             android:layout_height="wrap_content"
                             android:text="0本"
                             android:textAppearance="@style/TextAppearance.Material3.TitleLarge"
-                            android:textColor="#111111"
+                            android:textColor="@color/ui_text"
                             android:textStyle="bold" />
 
                         <TextView
@@ -308,7 +311,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
                             android:text="正在阅读"
-                            android:textColor="#111111"
+                            android:textColor="@color/ui_text"
                             android:textSize="13sp" />
                     </LinearLayout>
 
@@ -325,7 +328,7 @@
                             android:layout_height="wrap_content"
                             android:text="0本"
                             android:textAppearance="@style/TextAppearance.Material3.TitleLarge"
-                            android:textColor="#111111"
+                            android:textColor="@color/ui_text"
                             android:textStyle="bold" />
 
                         <TextView
@@ -333,7 +336,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
                             android:text="已读完"
-                            android:textColor="#111111"
+                            android:textColor="@color/ui_text"
                             android:textSize="13sp" />
                     </LinearLayout>
                 </LinearLayout>
@@ -360,7 +363,7 @@
                             android:layout_weight="1"
                             android:text="入门清单"
                             android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-                            android:textColor="#111111"
+                            android:textColor="@color/ui_text"
                             android:textStyle="bold" />
 
                         <TextView
@@ -370,7 +373,7 @@
                             android:paddingStart="12dp"
                             android:paddingEnd="4dp"
                             android:text="关闭"
-                            android:textColor="#B95A52"
+                            android:textColor="@color/ui_text"
                             android:textSize="14sp" />
                     </LinearLayout>
 
@@ -380,7 +383,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
                         android:lineSpacingExtra="4dp"
-                        android:textColor="#5F5853"
+                        android:textColor="@color/ui_muted"
                         android:textSize="14sp" />
                 </LinearLayout>
 
@@ -390,7 +393,7 @@
                     android:layout_marginTop="26dp"
                     android:text="常用功能"
                     android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-                    android:textColor="#111111"
+                    android:textColor="@color/ui_text"
                     android:textStyle="bold" />
 
                 <TextView
@@ -404,7 +407,7 @@
                     android:paddingEnd="20dp"
                     android:text="阅读统计"
                     android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-                    android:textColor="#111111" />
+                    android:textColor="@color/ui_text" />
 
                 <TextView
                     android:id="@+id/homeGoalButton"
@@ -417,7 +420,7 @@
                     android:paddingEnd="20dp"
                     android:text="每日阅读目标"
                     android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-                    android:textColor="#111111" />
+                    android:textColor="@color/ui_text" />
 
                 <TextView
                     android:id="@+id/homeHistoryButton"
@@ -430,7 +433,7 @@
                     android:paddingEnd="20dp"
                     android:text="最近阅读"
                     android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-                    android:textColor="#111111" />
+                    android:textColor="@color/ui_text" />
 
                 <TextView
                     android:id="@+id/homeImportButton"
@@ -443,7 +446,7 @@
                     android:paddingEnd="20dp"
                     android:text="本机导入"
                     android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-                    android:textColor="#111111" />
+                    android:textColor="@color/ui_text" />
 
                 <TextView
                     android:id="@+id/homeOnlineSearchButton"
@@ -456,7 +459,7 @@
                     android:paddingEnd="20dp"
                     android:text="在线搜书"
                     android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-                    android:textColor="#111111" />
+                    android:textColor="@color/ui_text" />
 
                 <TextView
                     android:id="@+id/homeBrowserButton"
@@ -469,7 +472,7 @@
                     android:paddingEnd="20dp"
                     android:text="网页浏览器 · 在线阅读"
                     android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-                    android:textColor="#111111" />
+                    android:textColor="@color/ui_text" />
 
                 <TextView
                     android:id="@+id/homeBackupButton"
@@ -482,7 +485,7 @@
                     android:paddingEnd="20dp"
                     android:text="备份数据"
                     android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-                    android:textColor="#111111" />
+                    android:textColor="@color/ui_text" />
 
                 <TextView
                     android:id="@+id/homeRestoreButton"
@@ -495,16 +498,17 @@
                     android:paddingEnd="20dp"
                     android:text="恢复数据"
                     android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-                    android:textColor="#111111" />
+                    android:textColor="@color/ui_text" />
             </LinearLayout>
         </ScrollView>
 
         <LinearLayout
             android:id="@+id/bottomNavBar"
-            android:layout_width="260dp"
-            android:layout_height="56dp"
+            android:layout_width="match_parent"
+            android:layout_height="64dp"
             android:layout_gravity="center_horizontal"
-            android:layout_marginBottom="8dp"
+            android:layout_marginBottom="10dp"
+            android:layout_marginTop="6dp"
             android:background="@drawable/bottom_nav_pill_background"
             android:elevation="8dp"
             android:gravity="center"
@@ -518,7 +522,7 @@
                 android:gravity="center"
                 android:text="书架"
                 android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-                android:textColor="#B95A52"
+                android:textColor="@color/ui_text"
                 android:textStyle="bold" />
 
             <TextView
@@ -529,7 +533,7 @@
                 android:gravity="center"
                 android:text="主页"
                 android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-                android:textColor="#111111" />
+                android:textColor="@color/ui_text" />
         </LinearLayout>
     </LinearLayout>
 
@@ -551,7 +555,7 @@
         android:layout_marginTop="82dp"
         android:layout_marginEnd="20dp"
         android:alpha="0"
-        android:background="#F8FFFFFF"
+        android:background="@null"
         android:elevation="10dp"
         android:orientation="vertical"
         android:paddingTop="12dp"
@@ -567,7 +571,7 @@
             android:paddingEnd="24dp"
             android:text="本机导入"
             android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-            android:textColor="#111111"
+            android:textColor="@color/ui_text"
             android:visibility="gone" />
 
         <TextView
@@ -579,7 +583,7 @@
             android:paddingEnd="24dp"
             android:text="导入记录"
             android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-            android:textColor="#111111" />
+            android:textColor="@color/ui_text" />
 
         <TextView
             android:id="@+id/menuOnlineSearchButton"
@@ -590,7 +594,7 @@
             android:paddingEnd="24dp"
             android:text="在线搜书"
             android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-            android:textColor="#111111" />
+            android:textColor="@color/ui_text" />
 
         <TextView
             android:id="@+id/menuBrowserButton"
@@ -601,7 +605,7 @@
             android:paddingEnd="24dp"
             android:text="网页浏览器"
             android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-            android:textColor="#111111" />
+            android:textColor="@color/ui_text" />
 
         <TextView
             android:id="@+id/menuSortButton"
@@ -612,7 +616,7 @@
             android:paddingEnd="24dp"
             android:text="书架排序"
             android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-            android:textColor="#111111" />
+            android:textColor="@color/ui_text" />
 
         <TextView
             android:id="@+id/menuListModeButton"
@@ -623,7 +627,7 @@
             android:paddingEnd="24dp"
             android:text="列表模式"
             android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-            android:textColor="#111111" />
+            android:textColor="@color/ui_text" />
 
         <TextView
             android:id="@+id/menuCategoryButton"
@@ -634,7 +638,7 @@
             android:paddingEnd="24dp"
             android:text="分类筛选"
             android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-            android:textColor="#111111" />
+            android:textColor="@color/ui_text" />
 
         <TextView
             android:id="@+id/menuStatsButton"
@@ -645,7 +649,7 @@
             android:paddingEnd="24dp"
             android:text="阅读统计"
             android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-            android:textColor="#111111"
+            android:textColor="@color/ui_text"
             android:visibility="gone" />
 
         <TextView
@@ -657,7 +661,7 @@
             android:paddingEnd="24dp"
             android:text="阅读目标"
             android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-            android:textColor="#111111"
+            android:textColor="@color/ui_text"
             android:visibility="gone" />
 
         <TextView
@@ -669,7 +673,7 @@
             android:paddingEnd="24dp"
             android:text="书架背景"
             android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-            android:textColor="#111111" />
+            android:textColor="@color/ui_text" />
 
         <TextView
             android:id="@+id/menuBackupButton"
@@ -680,7 +684,7 @@
             android:paddingEnd="24dp"
             android:text="备份数据"
             android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-            android:textColor="#111111"
+            android:textColor="@color/ui_text"
             android:visibility="gone" />
 
         <TextView
@@ -692,7 +696,7 @@
             android:paddingEnd="24dp"
             android:text="恢复数据"
             android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-            android:textColor="#111111"
+            android:textColor="@color/ui_text"
             android:visibility="gone" />
     </LinearLayout>
 

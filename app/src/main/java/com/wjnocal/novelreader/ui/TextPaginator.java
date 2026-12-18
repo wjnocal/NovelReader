@@ -28,6 +28,8 @@ public class TextPaginator {
         StaticLayout layout = StaticLayout.Builder.obtain(text, 0, text.length(), paint, width)
                 .setAlignment(Layout.Alignment.ALIGN_NORMAL)
                 .setLineSpacing(lineSpacingExtra, lineSpacingMultiplier)
+                .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
+                .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
                 .setIncludePad(false)
                 .build();
 
@@ -41,7 +43,12 @@ public class TextPaginator {
             }
             int start = layout.getLineStart(startLine);
             int end = layout.getLineEnd(Math.max(startLine, endLine - 1));
-            pages.add(new PageInfo(start, Math.min(end, text.length())));
+            // A trailing newline creates an extra zero-length line in StaticLayout.
+            // Attach blank separators to their preceding page, preserving UTF-16 offsets.
+            while (endLine < lineCount && blank(text, layout.getLineStart(endLine), layout.getLineEnd(endLine))) {
+                end = layout.getLineEnd(endLine++);
+            }
+            if (end > start) pages.add(new PageInfo(start, Math.min(end, text.length())));
             startLine = endLine;
         }
 
@@ -49,6 +56,11 @@ public class TextPaginator {
             pages.add(new PageInfo(0, text.length()));
         }
         return pages;
+    }
+
+    private static boolean blank(CharSequence text, int start, int end) {
+        for (int i = start; i < end; i++) if (!Character.isWhitespace(text.charAt(i))) return false;
+        return true;
     }
 
     public static int findPageByOffset(List<PageInfo> pages, int offset) {

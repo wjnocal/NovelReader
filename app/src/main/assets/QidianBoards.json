@@ -1,0 +1,146 @@
+{
+  "male": [
+    {
+      "name": "月票榜",
+      "slug": "yuepiao",
+      "group": "热门作品"
+    },
+    {
+      "name": "畅销榜",
+      "slug": "hotsales",
+      "group": "热门作品"
+    },
+    {
+      "name": "留存榜",
+      "slug": "retention",
+      "group": "热门作品"
+    },
+    {
+      "name": "阅读指数榜",
+      "slug": "readindex",
+      "group": "热门作品"
+    },
+    {
+      "name": "书友榜",
+      "slug": "newfans",
+      "group": "热门作品"
+    },
+    {
+      "name": "推荐榜",
+      "slug": "recom",
+      "group": "热门作品"
+    },
+    {
+      "name": "追读榜",
+      "slug": "followReading",
+      "group": "热门作品"
+    },
+    {
+      "name": "收藏榜",
+      "slug": "collect",
+      "group": "热门作品"
+    },
+    {
+      "name": "更新榜",
+      "slug": "vipup",
+      "group": "热门作品"
+    },
+    {
+      "name": "VIP收藏榜",
+      "slug": "vipcollect",
+      "group": "热门作品"
+    },
+    {
+      "name": "签约新书榜",
+      "slug": "signNewBkAll",
+      "group": "新书排行"
+    },
+    {
+      "name": "潜力榜",
+      "slug": "potential",
+      "group": "新书排行"
+    },
+    {
+      "name": "未签约新书榜",
+      "slug": "pubnewbook",
+      "group": "新书排行"
+    },
+    {
+      "name": "新人作者新书榜",
+      "slug": "newauthor",
+      "group": "新书排行"
+    }
+  ],
+  "female": [
+    {
+      "name": "月票榜",
+      "slug": "yuepiao",
+      "group": "热门作品"
+    },
+    {
+      "name": "阅读指数榜",
+      "slug": "readindex",
+      "group": "热门作品"
+    },
+    {
+      "name": "畅销榜",
+      "slug": "hotsales",
+      "group": "热门作品"
+    },
+    {
+      "name": "书友榜",
+      "slug": "newfans",
+      "group": "热门作品"
+    },
+    {
+      "name": "热门单订榜",
+      "slug": "subscr",
+      "group": "热门作品"
+    },
+    {
+      "name": "推荐榜",
+      "slug": "recom",
+      "group": "热门作品"
+    },
+    {
+      "name": "收藏榜",
+      "slug": "collect",
+      "group": "热门作品"
+    },
+    {
+      "name": "VIP单订总榜",
+      "slug": "vipsub",
+      "group": "热门作品"
+    },
+    {
+      "name": "VIP更新字数榜",
+      "slug": "vipup",
+      "group": "热门作品"
+    },
+    {
+      "name": "总字数榜",
+      "slug": "wordcount",
+      "group": "热门作品"
+    },
+    {
+      "name": "签约作者新书榜",
+      "slug": "signnewbook",
+      "group": "新书排行"
+    },
+    {
+      "name": "公众作者新书榜",
+      "slug": "pubnewbook",
+      "group": "新书排行"
+    },
+    {
+      "name": "新人签约新书榜",
+      "slug": "newsign",
+      "group": "新书排行"
+    },
+    {
+      "name": "新人作者新书榜",
+      "slug": "newauthor",
+      "group": "新书排行"
+    }
+  ]
+}

@@ -28,6 +28,7 @@
         <activity
             android:name=".ReadingStatsActivity"
             android:exported="false" />
+        <activity android:name=".PlazaActivity" android:exported="false" />
         <activity
             android:name=".OnlineSearchActivity"
             android:exported="false"

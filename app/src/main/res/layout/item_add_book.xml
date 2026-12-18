@@ -3,16 +3,19 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginBottom="12dp"
-    app:cardBackgroundColor="#70FFFFFF"
+    android:layout_marginStart="6dp"
+    android:layout_marginEnd="6dp"
+    android:layout_marginBottom="17dp"
+    app:cardBackgroundColor="#00000000"
     app:cardCornerRadius="8dp"
-    app:cardElevation="1dp"
-    app:strokeColor="#99FFFFFF"
-    app:strokeWidth="2dp">
+    app:cardElevation="0dp"
+    app:strokeColor="#80FFFFFF"
+    app:strokeWidth="1dp">
 
     <FrameLayout
+        android:id="@+id/addBookBox"
         android:layout_width="match_parent"
-        android:layout_height="112dp"
+        android:layout_height="142dp"
         android:foreground="?attr/selectableItemBackground">
 
         <TextView
@@ -22,8 +25,7 @@
             android:layout_gravity="center"
             android:gravity="center"
             android:text="+"
-            android:textColor="#555555"
-            android:textSize="42sp"
-            android:textStyle="bold" />
+            android:textColor="@color/ui_muted"
+            android:textSize="38sp" />
     </FrameLayout>
 </com.google.android.material.card.MaterialCardView>

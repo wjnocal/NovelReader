@@ -44,6 +44,9 @@ public interface BookDao {
             + "syncUpdatedAt = :now WHERE id = :bookId AND totalChapters = :previous")
     int publishNewChapters(long bookId, int previous, int total, String path, long now);
 
+    @Query("UPDATE books SET coverPath=:path, syncContentHash='', syncUpdatedAt=:now WHERE id=:id AND title=:title AND author=:author AND storageDirPath=:dir AND fileType LIKE 'online-%' AND (coverPath IS NULL OR coverPath='')")
+    int fillCover(long id, String title, String author, String dir, String path, long now);
+
     @Query("UPDATE books SET syncContentHash = :hash WHERE id = :bookId")
     void setContentHash(long bookId, String hash);
 

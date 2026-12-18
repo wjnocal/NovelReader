@@ -9,7 +9,8 @@ import android.widget.CheckBox;
 import android.widget.FrameLayout;
 import android.widget.Toast;
 
-import androidx.appcompat.app.AlertDialog;
+import android.app.Dialog;
+import com.wjnocal.novelreader.Ink;
 
 import com.wjnocal.novelreader.MainActivity;
 
@@ -29,7 +30,7 @@ public final class ReaderApplication extends Application implements Application.
     private final ArrayDeque<OriginUpdate> pending = new ArrayDeque<>();
     private final Set<Long> downloading = new HashSet<>();
     private Activity foreground;
-    private AlertDialog dialog;
+    private Dialog dialog;
     private int started;
     private boolean active;
     private OnlineDownloadCancelToken scan;
@@ -38,7 +39,13 @@ public final class ReaderApplication extends Application implements Application.
 
     @Override public void onCreate() {
         super.onCreate();
+        Ink.configure(this);
         registerActivityLifecycleCallbacks(this);
+    }
+
+    @Override public void onConfigurationChanged(android.content.res.Configuration config) {
+        super.onConfigurationChanged(config);
+        Ink.configure(this);
     }
 
     @Override public void onActivityStarted(Activity activity) {
@@ -114,12 +121,14 @@ public final class ReaderApplication extends Application implements Application.
         if (dialog != null || pending.isEmpty() || host == null || host.isDestroyed() || host.isFinishing()) return;
         OriginUpdate update = pending.getFirst();
         CheckBox automatic = new CheckBox(host);
+        automatic.setTextColor(Ink.TEXT);
+        automatic.setButtonTintList(android.content.res.ColorStateList.valueOf(Ink.ACCENT));
         automatic.setText("以后自动更新本书（仅限" + update.source.name + "）");
         int pad = Math.round(20 * host.getResources().getDisplayMetrics().density);
         FrameLayout option = new FrameLayout(host);
         option.setPadding(pad, pad / 2, pad, 0);
         option.addView(automatic);
-        AlertDialog current = new AlertDialog.Builder(host)
+        Dialog current = new Ink.Prompt(host)
                 .setTitle("《" + update.book.title + "》有更新")
                 .setMessage("原书源：" + update.source.name + "\n新增 " + update.count + " 章，是否更新？"
                         + "\n最新章节：" + update.latest())

@@ -3,88 +3,130 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginBottom="12dp"
-    app:cardBackgroundColor="#80FFFFFF"
-    app:cardCornerRadius="8dp"
-    app:cardElevation="1dp"
-    app:strokeColor="#80FFFFFF"
-    app:strokeWidth="1dp">
+    android:layout_marginBottom="2dp"
+    app:cardBackgroundColor="#00000000"
+    app:cardCornerRadius="10dp"
+    app:cardElevation="0dp"
+    app:strokeColor="#00000000"
+    app:strokeWidth="0dp">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:padding="16dp">
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="6dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="4dp"
+        android:paddingBottom="10dp">
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+        <FrameLayout
+            android:layout_width="64dp"
+            android:layout_height="86dp">
 
-            <TextView
-                android:id="@+id/bookTitle"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:ellipsize="end"
-                android:maxLines="2"
-                android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-                android:textColor="#111111"
-                android:textStyle="bold" />
+            <FrameLayout
+                android:id="@+id/bookCover"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="#55FFFFFF">
+
+                <ImageView
+                    android:id="@+id/bookCoverImage"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:contentDescription="@null"
+                    android:scaleType="centerCrop"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/bookCoverTitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:gravity="top|center_horizontal"
+                    android:maxLines="3"
+                    android:paddingStart="4dp"
+                    android:paddingTop="7dp"
+                    android:paddingEnd="4dp"
+                    android:textColor="@color/ui_text"
+                    android:textSize="9.5sp"
+                    android:textStyle="bold" />
+            </FrameLayout>
 
             <ImageView
                 android:id="@+id/pinnedIndicator"
-                android:layout_width="22dp"
-                android:layout_height="31dp"
-                android:layout_marginStart="10dp"
+                android:layout_width="16dp"
+                android:layout_height="23dp"
+                android:layout_gravity="top|end"
+                android:layout_marginEnd="5dp"
                 android:contentDescription="@null"
+                android:elevation="6dp"
                 android:src="@drawable/ic_pinned_bookmark"
+                android:translationZ="6dp"
                 android:visibility="gone" />
 
             <TextView
                 android:id="@+id/bookStatusBadge"
                 android:layout_width="wrap_content"
-                android:layout_height="24dp"
-                android:layout_marginStart="8dp"
-                android:background="#DDB95A52"
+                android:layout_height="18dp"
+                android:layout_gravity="top|start"
+                android:layout_marginStart="4dp"
+                android:layout_marginTop="4dp"
+                android:background="#DD777777"
                 android:gravity="center"
-                android:minWidth="46dp"
-                android:paddingStart="8dp"
-                android:paddingEnd="8dp"
+                android:paddingStart="5dp"
+                android:paddingEnd="5dp"
                 android:textColor="#FFFFFF"
-                android:textSize="12sp"
+                android:textSize="9.5sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+        </FrameLayout>
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="14dp"
+            android:layout_marginEnd="4dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/bookTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/ui_text"
+                android:textSize="16sp"
                 android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/bookMeta"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/ui_muted"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/bookProgress"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:ellipsize="end"
+                android:lineSpacingExtra="1dp"
+                android:maxLines="2"
+                android:textColor="@color/ui_muted"
+                android:textSize="13sp" />
         </LinearLayout>
 
-        <TextView
-            android:id="@+id/bookMeta"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
-            android:textColor="#222222" />
-
-        <TextView
-            android:id="@+id/bookProgress"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:textAppearance="@style/TextAppearance.Material3.BodySmall"
-            android:textColor="#222222" />
-
-        <ImageView
-            android:id="@+id/bookCoverImage"
-            android:layout_width="1dp"
-            android:layout_height="1dp"
-            android:visibility="gone" />
-
-        <TextView
-            android:id="@+id/bookCoverTitle"
-            android:layout_width="1dp"
-            android:layout_height="1dp"
-            android:visibility="gone" />
+        <View
+            android:id="@+id/bookMore"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:contentDescription="@null"
+            android:foreground="?attr/selectableItemBackgroundBorderless" />
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>

@@ -159,6 +159,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        Covers.shelf = new java.lang.ref.WeakReference<>(this);
         EdgeToEdge.enable(this);
         setContentView(R.layout.activity_main);
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
@@ -254,10 +255,6 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void onFolderClick(String folderName) {
                 categoryFilter = folderName;
-                displayMode = BooksAdapter.DISPLAY_LIST;
-                prefs.edit().putInt(KEY_DISPLAY_MODE, displayMode).apply();
-                applyLayoutManager();
-                adapter.setDisplayMode(displayMode);
                 submitSortedBooks();
                 updateGroupHeader();
                 Toast.makeText(MainActivity.this, "已进入分组：" + folderName, Toast.LENGTH_SHORT).show();
@@ -356,9 +353,9 @@ public class MainActivity extends AppCompatActivity {
         updateHomeUserName();
         updateHomeAvatar();
         updateGroupHeader();
-        switchMainTab(TAB_BOOKSHELF);
+        setupShelf();
+        switchMainTab(getIntent().getIntExtra("section",0)==4?TAB_HOME:TAB_BOOKSHELF);
         updateOnboardingChecklist();
-        uiHandler.postDelayed(this::maybeShowWelcomeGuide, 450L);
     }
 
     @Override
@@ -654,6 +651,107 @@ public class MainActivity extends AppCompatActivity {
         if (!isFinishing() && !isDestroyed()) loadBooks();
     }
 
+    private LinearLayout shelfIntro;
+    private String goalText = "";
+    private final java.util.Set<Long> coverAttempts = new java.util.HashSet<>();
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        switchMainTab(intent.getIntExtra("section",0)==4 ? TAB_HOME : TAB_BOOKSHELF);
+    }
+
+    private void setupShelf() {
+        findViewById(R.id.main).setBackgroundColor(Ink.PAPER);
+        ((TextView)findViewById(R.id.deleteSelectedButton)).setTextColor(Ink.SEAL);
+        ((TextView)findViewById(R.id.onboardingChecklistDismiss)).setTextColor(Ink.ACCENT);
+        shelfIntro = Ink.column(this);
+        LinearLayout page = (LinearLayout) bookshelfPage;
+        page.addView(shelfIntro, page.indexOfChild(emptyView));
+        Ink.tool(findViewById(R.id.searchButton),5,"搜索书架");
+        Ink.tool(findViewById(R.id.historyButton),6,"导入书籍");
+        findViewById(R.id.historyButton).setOnClickListener(v->importButton.performClick());
+        Ink.tool(findViewById(R.id.moreButton),7,"更多操作");
+        readingTimeText.setText("我的书架");
+        readingTimeText.setTextSize(28);
+        readingTimeText.setTypeface(android.graphics.Typeface.SERIF,android.graphics.Typeface.BOLD);
+        readingTimeText.setOnClickListener(v->showHistoryDialog());
+        readingStreakBadge.setVisibility(View.GONE);
+        moreMenuPanel.setBackground(Ink.shape(this,Ink.SURFACE,24));
+        onboardingChecklist.setBackground(Ink.shape(this,Ink.SURFACE,22));
+        LinearLayout profile = (LinearLayout)((android.widget.ScrollView)homePage).getChildAt(0);
+        profile.addView(Ink.text(this,"我的",30,Ink.TEXT,true),0);
+        profile.addView(Ink.action(this,"WebDAV 同步",true,v->startActivity(new Intent(this,SyncActivity.class))),3);
+        profile.addView(Ink.action(this,"通用设置",false,v->showGeneralSettingsDialog()),4);
+        profile.addView(Ink.action(this,"下载管理",false,v->DownloadShelf.show(this)),5);
+        for(int i=0;i<profile.getChildCount();i++){
+            View v=profile.getChildAt(i);
+            if(v instanceof TextView && v.isClickable()){
+                TextView tv=(TextView)v;
+                tv.setBackground(Ink.shape(this,Ink.SURFACE,17));tv.setTextColor(Ink.TEXT);
+                tv.setGravity(android.view.Gravity.CENTER_VERTICAL);tv.setTextSize(16);Ink.pad(tv,18,10,18,10);
+                tv.setMinHeight(dpToPx(50));Ink.ripple(tv);
+                LinearLayout.LayoutParams p=Ink.size(this,-1,-2);p.topMargin=dpToPx(6);tv.setLayoutParams(p);
+            }
+        }
+    }
+
+    private void renderIntro() {
+        if(shelfIntro==null)return;
+        shelfIntro.removeAllViews();
+        if(adapter.isSelectionMode() || isRealFolderFilter())return;
+        BookEntity current=null;
+        for(BookEntity b:currentBooks)if(b.finishedAt==0){current=b;break;}
+        final BookEntity recent=current!=null?current:currentBooks.isEmpty()?null:currentBooks.get(0);
+        if(CATEGORY_ALL.equals(categoryFilter)) {
+            shelfIntro.addView(ShelfArt.hero(this,recent,v->{
+                if(recent!=null)startActivity(ReaderActivity.createIntent(this,recent.id));
+                else importButton.performClick();
+            }),Ink.size(this,-1,recent==null?140:154));
+        }
+        LinearLayout bar=Ink.row(this);Ink.pad(bar,0,13,0,9);shelfIntro.addView(bar);
+        if(!currentBooks.isEmpty()){
+            for(String name:new String[]{CATEGORY_ALL,CATEGORY_READING,CATEGORY_FINISHED}){
+                TextView choice=Ink.text(this,CATEGORY_FINISHED.equals(name)?"已读完":name,16,
+                        name.equals(categoryFilter)?Ink.ACCENT:Ink.MUTED,name.equals(categoryFilter));
+                Ink.pad(choice,8,8,8,8);
+                if(name.equals(categoryFilter))choice.setBackground(Ink.shape(this,Ink.SOFT,19));
+                choice.setOnClickListener(v->{categoryFilter=name;submitSortedBooks();updateGroupHeader();});
+                bar.addView(choice);
+            }
+            bar.addView(new View(this),Ink.spacer());
+        }else bar.addView(Ink.text(this,"随手读",22,Ink.TEXT,true),Ink.flex());
+        TextView search=Ink.text(this,"在线搜书",14,Ink.ACCENT,true);
+        search.setCompoundDrawables(Ink.icon(this,5,Ink.ACCENT,16),null,null,null);
+        search.setCompoundDrawablePadding(dpToPx(4));Ink.pad(search,3,10,2,10);
+        search.setOnClickListener(v->Ink.navigate(this,1));bar.addView(search);
+        if(!currentBooks.isEmpty())return;
+        LinearLayout row=Ink.row(this);row.setGravity(android.view.Gravity.TOP);shelfIntro.addView(row);
+        for(int n=0;n<3;n++){
+            final int i=n;
+            LinearLayout.LayoutParams p=Ink.flex();if(n!=0)p.leftMargin=dpToPx(14);
+            row.addView(ShelfArt.classic(this,i,v->executor.execute(()->{
+                try{
+                    long id=ShelfArt.importClassic(this,database,i);
+                    runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())startActivity(ReaderActivity.createIntent(this,id));});
+                }catch(Exception failure){runOnUiThread(()->Toast.makeText(this,"试读载入失败",Toast.LENGTH_SHORT).show());}
+            })),p);
+        }
+        if(!OnboardingManager.isChecklistDismissed(this)&&getResources().getConfiguration().screenHeightDp>=685){
+            LinearLayout tips=Ink.column(this);tips.setBackground(Ink.shape(this,Ink.SURFACE,20));Ink.pad(tips,18,12,18,14);
+            LinearLayout.LayoutParams p=Ink.size(this,-1,-2);p.topMargin=dpToPx(22);shelfIntro.addView(tips,p);
+            LinearLayout heading=Ink.row(this);heading.addView(Ink.text(this,"初次见面",18,Ink.TEXT,true),Ink.flex());
+            TextView close=Ink.text(this,"×",24,Ink.MUTED,false);Ink.pad(close,10,0,6,0);
+            close.setContentDescription("关闭引导");close.setOnClickListener(v->{OnboardingManager.dismissChecklist(this);renderIntro();});
+            heading.addView(close);tips.addView(heading);
+            for(int i=0;i<3;i++){
+                final int pos=i;TextView option=Ink.text(this,new String[]{"○   添加第一本书","○   了解阅读操作","○   在设备间同步书架"}[i],14,Ink.ACCENT,false);
+                option.setOnClickListener(v->{if(pos==0)importButton.performClick();else if(pos==1)showWelcomeGuide(1);else startActivity(new Intent(this,SyncActivity.class));});
+                tips.addView(option,Ink.size(this,-1,36));
+            }
+        }
+    }
+
     private void loadBooks() {
         executor.execute(() -> {
             List<BookEntity> books = database.bookDao().getAll();
@@ -661,6 +759,7 @@ public class MainActivity extends AppCompatActivity {
             runOnUiThread(() -> {
                 currentBooks.clear();
                 currentBooks.addAll(books);
+                for (BookEntity b : books) if (Covers.missing(b) && coverAttempts.add(b.id)) Covers.enqueue(this,b.id);
                 currentFolderMetas.clear();
                 currentFolderMetas.addAll(folderMetas);
                 submitSortedBooks();
@@ -698,6 +797,7 @@ public class MainActivity extends AppCompatActivity {
                         .start();
             }
         }
+        Ink.nav(this,findViewById(R.id.bottomNavBar),showBookshelf?0:4);
         updateMainTabStyle();
         updateHomePageStats();
     }
@@ -711,13 +811,13 @@ public class MainActivity extends AppCompatActivity {
         if (tabButton == null) {
             return;
         }
-        tabButton.setTextColor(selected ? Color.rgb(185, 90, 82) : Color.rgb(17, 17, 17));
+        tabButton.setTextColor(selected ? Ink.ACCENT : Ink.TEXT);
         tabButton.setTypeface(null, selected ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
     }
 
     private void updateHomePageStats() {
         if (homeReadingTimeText != null && readingTimeText != null) {
-            homeReadingTimeText.setText(readingTimeText.getText());
+            homeReadingTimeText.setText(goalText);
         }
         if (homeBookCountText == null || homeReadingCountText == null || homeFinishedCountText == null) {
             return;
@@ -776,7 +876,7 @@ public class MainActivity extends AppCompatActivity {
         dialog.setCancelable(false);
         LinearLayout content = createDialogContent();
         TextView indicator = createDialogMessage((page + 1) + " / " + titles.length);
-        indicator.setTextColor(0xFFB95A52);
+        indicator.setTextColor(Ink.ACCENT);
         content.addView(indicator);
         content.addView(createDialogTitle(titles[page]));
         content.addView(createDialogMessage(messages[page]));
@@ -890,8 +990,8 @@ public class MainActivity extends AppCompatActivity {
         input.setSingleLine(true);
         input.setText(UserProfile.name(this));
         input.setSelectAllOnFocus(true);
-        input.setTextColor(0xFF111111);
-        input.setHintTextColor(0xFF777777);
+        input.setTextColor(Ink.TEXT);
+        input.setHintTextColor(Ink.MUTED);
         content.addView(input, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
@@ -944,6 +1044,11 @@ public class MainActivity extends AppCompatActivity {
         Dialog dialog = createPlainDialog();
         LinearLayout content = createDialogContent();
         content.addView(createDialogTitle("通用设置"));
+        content.addView(createDialogOption("界面颜色 · " + Ink.choiceName(this), v -> {
+            getIntent().putExtra("section", mainTab == TAB_HOME ? 4 : 0);
+            dialog.dismiss();
+            Ink.chooseTheme(this);
+        }));
         content.addView(createDialogOption("阅读主题跟随系统：" + (UserProfile.followSystemTheme(this) ? "开" : "关"), v -> {
             boolean enabled = !UserProfile.followSystemTheme(this);
             UserProfile.setFollowSystemTheme(this, enabled);
@@ -1055,7 +1160,7 @@ public class MainActivity extends AppCompatActivity {
         TextView name = createDialogMessage(getString(R.string.app_name) + " " + getVersionName());
         name.setGravity(android.view.Gravity.CENTER);
         name.setTextSize(19f);
-        name.setTextColor(0xFF111111);
+        name.setTextColor(Ink.TEXT);
         content.addView(name);
 
         TextView words = createDialogMessage("开发者的话：来点彩蛋找一找，找一找。");
@@ -1161,6 +1266,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void updateSelectionUi() {
+        renderIntro();
         boolean selectionMode = adapter.isSelectionMode();
         bookshelfTopBar.setVisibility(selectionMode ? View.GONE : View.VISIBLE);
         selectionBar.setVisibility(selectionMode ? View.VISIBLE : View.GONE);
@@ -1198,7 +1304,9 @@ public class MainActivity extends AppCompatActivity {
         } else {
             adapter.submitBooks(sortedBooks);
         }
-        emptyView.setVisibility(sortedBooks.isEmpty() ? View.VISIBLE : View.GONE);
+        emptyView.setText("这里暂时没有书");
+        emptyView.setVisibility(!currentBooks.isEmpty() && sortedBooks.isEmpty() ? View.VISIBLE : View.GONE);
+        renderIntro();
     }
 
     private boolean isRealFolderFilter() {
@@ -1317,14 +1425,7 @@ public class MainActivity extends AppCompatActivity {
         if (displayMode == BooksAdapter.DISPLAY_LIST) {
             recyclerView.setLayoutManager(new LinearLayoutManager(this));
         } else {
-            GridLayoutManager manager = new GridLayoutManager(this, 3);
-            manager.setSpanSizeLookup(new GridLayoutManager.SpanSizeLookup() {
-                @Override
-                public int getSpanSize(int position) {
-                    return adapter != null && adapter.isFolderPosition(position) ? 3 : 1;
-                }
-            });
-            recyclerView.setLayoutManager(manager);
+            recyclerView.setLayoutManager(new GridLayoutManager(this, 3));
         }
     }
 
@@ -1358,7 +1459,7 @@ public class MainActivity extends AppCompatActivity {
         groupTitleText.setVisibility(inGroup ? View.VISIBLE : View.GONE);
         readingTimeText.setVisibility(inGroup ? View.GONE : View.VISIBLE);
         if (readingStreakBadge != null) {
-            readingStreakBadge.setVisibility(inGroup ? View.GONE : View.VISIBLE);
+            readingStreakBadge.setVisibility(View.GONE);
         }
         groupTitleText.setText(inGroup ? categoryFilter : "");
     }
@@ -1372,6 +1473,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void showMoreMenu() {
+        updateDisplayModeText();
         moreMenuVisible = true;
         moreMenuPanel.animate().cancel();
         moreMenuPanel.setVisibility(View.VISIBLE);
@@ -1414,7 +1516,7 @@ public class MainActivity extends AppCompatActivity {
 
         LinearLayout menu = new LinearLayout(this);
         menu.setOrientation(LinearLayout.VERTICAL);
-        menu.setBackgroundColor(0xF8FFFFFF);
+        menu.setBackgroundColor(Ink.SURFACE);
         menu.setPadding(0, dpToPx(6), 0, dpToPx(6));
         menu.addView(createBookActionOption("详情", v -> {
             hideBookActionMenu();
@@ -1510,7 +1612,7 @@ public class MainActivity extends AppCompatActivity {
 
         LinearLayout menu = new LinearLayout(this);
         menu.setOrientation(LinearLayout.VERTICAL);
-        menu.setBackgroundColor(0xF8FFFFFF);
+        menu.setBackgroundColor(Ink.SURFACE);
         menu.setPadding(0, dpToPx(6), 0, dpToPx(6));
         menu.addView(createBookActionOption("改名", v -> {
             hideBookActionMenu();
@@ -1574,10 +1676,11 @@ public class MainActivity extends AppCompatActivity {
         TextView option = new TextView(this);
         option.setText(text);
         option.setGravity(android.view.Gravity.CENTER);
-        option.setTextColor(0xFF111111);
+        option.setTextColor(Ink.TEXT);
         option.setTextSize(16f);
         option.setTypeface(null, android.graphics.Typeface.BOLD);
         option.setMinHeight(dpToPx(46));
+        Ink.ripple(option);
         option.setOnClickListener(listener);
         return option;
     }
@@ -1615,8 +1718,8 @@ public class MainActivity extends AppCompatActivity {
         input.setInputType(InputType.TYPE_CLASS_TEXT);
         input.setText(book.title);
         input.setSelectAllOnFocus(true);
-        input.setTextColor(0xFF111111);
-        input.setHintTextColor(0xFF777777);
+        input.setTextColor(Ink.TEXT);
+        input.setHintTextColor(Ink.MUTED);
         content.addView(input, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
@@ -1665,8 +1768,8 @@ public class MainActivity extends AppCompatActivity {
         input.setInputType(InputType.TYPE_CLASS_TEXT);
         input.setText(folderName);
         input.setSelectAllOnFocus(true);
-        input.setTextColor(0xFF111111);
-        input.setHintTextColor(0xFF777777);
+        input.setTextColor(Ink.TEXT);
+        input.setHintTextColor(Ink.MUTED);
         content.addView(input, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
@@ -1837,8 +1940,8 @@ public class MainActivity extends AppCompatActivity {
         EditText input = new EditText(this);
         input.setSingleLine(true);
         input.setHint("输入分类名称");
-        input.setTextColor(0xFF111111);
-        input.setHintTextColor(0xFF777777);
+        input.setTextColor(Ink.TEXT);
+        input.setHintTextColor(Ink.MUTED);
         content.addView(input, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
@@ -1901,7 +2004,7 @@ public class MainActivity extends AppCompatActivity {
                 if (origin != null) {
                     CheckBox automatic = new CheckBox(this);
                     automatic.setText("仅从原书源自动更新本书");
-                    automatic.setTextColor(0xFF211F1D);
+                    automatic.setTextColor(Ink.TEXT);
                     automatic.setChecked(origin.automatic);
                     automatic.setOnCheckedChangeListener((button, checked) -> executor.execute(() ->
                             database.bookDao().setAutomatic(book.id, origin.sourceId, origin.bookUrl, checked)));
@@ -2118,12 +2221,12 @@ public class MainActivity extends AppCompatActivity {
         }
         String uriText = prefs.getString(KEY_BOOKSHELF_BG_URI, "");
         if (uriText == null || uriText.trim().isEmpty()) {
-            bookshelfBackground.setImageResource(R.drawable.bookshelf_bg);
+            bookshelfBackground.setImageDrawable(null);
         } else {
             try {
                 bookshelfBackground.setImageURI(Uri.parse(uriText));
             } catch (Exception e) {
-                bookshelfBackground.setImageResource(R.drawable.bookshelf_bg);
+                bookshelfBackground.setImageDrawable(null);
             }
         }
         bookshelfBackground.setAlpha(prefs.getFloat(KEY_BOOKSHELF_BG_ALPHA, 1f));
@@ -2396,8 +2499,8 @@ public class MainActivity extends AppCompatActivity {
         EditText input = new EditText(this);
         input.setSingleLine(true);
         input.setHint("输入书名");
-        input.setTextColor(0xFF111111);
-        input.setHintTextColor(0xFF777777);
+        input.setTextColor(Ink.TEXT);
+        input.setHintTextColor(Ink.MUTED);
         content.addView(input, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
@@ -2480,10 +2583,6 @@ public class MainActivity extends AppCompatActivity {
         int position = adapter.findPositionById(book.id);
         if (position == RecyclerView.NO_POSITION && !CATEGORY_ALL.equals(normalizeCategory(book.category))) {
             categoryFilter = normalizeCategory(book.category);
-            displayMode = BooksAdapter.DISPLAY_LIST;
-            prefs.edit().putInt(KEY_DISPLAY_MODE, displayMode).apply();
-            applyLayoutManager();
-            adapter.setDisplayMode(displayMode);
             submitSortedBooks();
             updateGroupHeader();
             recyclerView.post(() -> locateSearchResult(book));
@@ -2524,8 +2623,8 @@ public class MainActivity extends AppCompatActivity {
         EditText input = new EditText(this);
         input.setSingleLine(true);
         input.setHint("输入书名、作者或详情页网址");
-        input.setTextColor(0xFF111111);
-        input.setHintTextColor(0xFF777777);
+        input.setTextColor(Ink.TEXT);
+        input.setHintTextColor(Ink.MUTED);
         content.addView(input, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
@@ -2723,7 +2822,7 @@ public class MainActivity extends AppCompatActivity {
             int streak = countReadingStreak(recent);
             runOnUiThread(() -> {
                 if (readingTimeText != null) {
-                    readingTimeText.setText("今日目标 " + todayMinutes + "/" + goalMinutes + "分钟 · " + progress + "%");
+                    goalText = "今日目标   " + todayMinutes + " / " + goalMinutes + " 分钟    ·    " + progress + "%";
                 }
                 if (readingStreakBadge != null) {
                     readingStreakBadge.setText("连续" + streak + "天");
@@ -2794,10 +2893,10 @@ public class MainActivity extends AppCompatActivity {
     @SuppressLint("SoonBlockedPrivateApi")
     private void applyNumberPickerInternals(NumberPicker picker) {
         styleNumberPickerText(picker);
-        invokeNumberPickerColorSetter(picker, "setTextColor", 0xFF111111);
-        invokeNumberPickerColorSetter(picker, "setSelectedTextColor", 0xFF111111);
-        setNumberPickerIntField(picker, "mTextColor", 0xFF111111);
-        setNumberPickerIntField(picker, "mSelectedTextColor", 0xFF111111);
+        invokeNumberPickerColorSetter(picker, "setTextColor", Ink.TEXT);
+        invokeNumberPickerColorSetter(picker, "setSelectedTextColor", Ink.TEXT);
+        setNumberPickerIntField(picker, "mTextColor", Ink.TEXT);
+        setNumberPickerIntField(picker, "mSelectedTextColor", Ink.TEXT);
         setNumberPickerIntField(picker, "mSelectorElementHeight", dpToPx(42));
         try {
             Field paintField = NumberPicker.class.getDeclaredField("mSelectorWheelPaint");
@@ -2805,7 +2904,7 @@ public class MainActivity extends AppCompatActivity {
             Object paint = paintField.get(picker);
             if (paint instanceof Paint) {
                 Paint selectorPaint = (Paint) paint;
-                selectorPaint.setColor(0xFF111111);
+                selectorPaint.setColor(Ink.TEXT);
                 selectorPaint.setAlpha(255);
                 selectorPaint.setTextSize(dpToPx(18));
                 selectorPaint.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
@@ -2845,7 +2944,7 @@ public class MainActivity extends AppCompatActivity {
     private void styleNumberPickerText(View view) {
         if (view instanceof TextView) {
             TextView textView = (TextView) view;
-            textView.setTextColor(0xFF111111);
+            textView.setTextColor(Ink.TEXT);
             textView.setTextSize(18f);
             textView.setTypeface(null, android.graphics.Typeface.BOLD);
         }
@@ -2866,7 +2965,7 @@ public class MainActivity extends AppCompatActivity {
     private LinearLayout createDialogContent() {
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setBackgroundColor(Color.WHITE);
+        content.setBackground(Ink.shape(this,Ink.PAPER,26));
         int padding = dpToPx(20);
         content.setPadding(padding, padding, padding, padding);
         return content;
@@ -2875,7 +2974,7 @@ public class MainActivity extends AppCompatActivity {
     private TextView createDialogTitle(String text) {
         TextView title = new TextView(this);
         title.setText(text);
-        title.setTextColor(0xFF111111);
+        title.setTextColor(Ink.TEXT);
         title.setTextSize(20f);
         title.setTypeface(null, android.graphics.Typeface.BOLD);
         title.setPadding(0, 0, 0, dpToPx(12));
@@ -2885,7 +2984,7 @@ public class MainActivity extends AppCompatActivity {
     private TextView createDialogMessage(String text) {
         TextView message = new TextView(this);
         message.setText(text);
-        message.setTextColor(0xFF222222);
+        message.setTextColor(Ink.TEXT);
         message.setTextSize(16f);
         message.setPadding(0, dpToPx(8), 0, dpToPx(8));
         return message;
@@ -2894,7 +2993,7 @@ public class MainActivity extends AppCompatActivity {
     private TextView createDialogOption(String text, View.OnClickListener listener) {
         TextView option = new TextView(this);
         option.setText(text);
-        option.setTextColor(0xFF111111);
+        option.setTextColor(Ink.TEXT);
         option.setTextSize(17f);
         option.setGravity(android.view.Gravity.CENTER_VERTICAL);
         option.setPadding(dpToPx(8), 0, dpToPx(8), 0);
@@ -2920,7 +3019,7 @@ public class MainActivity extends AppCompatActivity {
             window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             WindowManager.LayoutParams params = new WindowManager.LayoutParams();
             params.copyFrom(window.getAttributes());
-            params.width = (int) (getResources().getDisplayMetrics().widthPixels * 0.82f);
+            params.width = (int) (getResources().getDisplayMetrics().widthPixels * 0.91f);
             params.height = WindowManager.LayoutParams.WRAP_CONTENT;
             window.setAttributes(params);
             View decorView = window.getDecorView();
@@ -3280,14 +3379,5 @@ public class MainActivity extends AppCompatActivity {
         return value == null ? "" : value;
     }
 
-    private void hideSystemBars() {
-        getWindow().getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_FULLSCREEN
-                        | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                        | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                        | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-        );
-    }
+    private void hideSystemBars() { Ink.bars(this); }
 }

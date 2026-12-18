@@ -53,7 +53,7 @@ public class ChaptersAdapter extends RecyclerView.Adapter<ChaptersAdapter.Chapte
         holder.title.setText((position + 1) + ". " + chapter.title);
         boolean selected = chapter.chapterIndex == selectedIndex;
         holder.title.setSelected(selected);
-        holder.title.setTextColor(selected ? 0xFFB95A52 : normalTextColor);
+        holder.title.setTextColor(selected ? com.wjnocal.novelreader.Ink.ACCENT : normalTextColor);
         holder.title.setTypeface(null, selected ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
         holder.itemView.setOnClickListener(v -> listener.onChapterClick(chapter));
     }

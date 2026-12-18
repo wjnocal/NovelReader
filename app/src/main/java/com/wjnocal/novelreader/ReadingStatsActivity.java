@@ -53,14 +53,14 @@ public class ReadingStatsActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         database = AppDatabase.getInstance(this);
         prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-        setContentView(createContentView());
+        setContentView(Ink.screen(this,createContentView(),3));
         hideSystemBars();
-        loadStats();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        loadStats();
         hideSystemBars();
     }
 
@@ -81,7 +81,7 @@ public class ReadingStatsActivity extends AppCompatActivity {
     private ScrollView createContentView() {
         ScrollView scrollView = new ScrollView(this);
         scrollView.setFillViewport(true);
-        scrollView.setBackgroundColor(0xFFF8F5EF);
+        scrollView.setBackgroundColor(Ink.PAPER);
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(22), dp(18), dp(22), dp(28));
@@ -89,11 +89,7 @@ public class ReadingStatsActivity extends AppCompatActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
         ));
-        ViewCompat.setOnApplyWindowInsetsListener(scrollView, (view, insets) -> {
-            Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
-            view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
-            return insets;
-        });
+
         return scrollView;
     }
 
@@ -107,11 +103,12 @@ public class ReadingStatsActivity extends AppCompatActivity {
             int finished = database.bookDao().countFinished();
             int reading = database.bookDao().countReading();
             long totalMillis = prefs.getLong(KEY_TOTAL_READING_MILLIS, 0L);
-            runOnUiThread(() -> renderStats(recent, all, finished, reading, totalMillis));
+            List<com.wjnocal.novelreader.data.BookEntity> books=database.bookDao().getAll();
+            runOnUiThread(() -> {if(!isDestroyed())renderStats(recent, all, finished, reading, totalMillis, books);});
         });
     }
 
-    private void renderStats(List<DailyReadingEntity> recent, List<DailyReadingEntity> all, int finished, int reading, long totalMillis) {
+    private void renderStats(List<DailyReadingEntity> recent, List<DailyReadingEntity> all, int finished, int reading, long totalMillis, List<com.wjnocal.novelreader.data.BookEntity> books) {
         allDaily.clear();
         allDaily.addAll(all);
         content.removeAllViews();
@@ -119,7 +116,7 @@ public class ReadingStatsActivity extends AppCompatActivity {
 
         LinearLayout summary = new LinearLayout(this);
         summary.setOrientation(LinearLayout.VERTICAL);
-        summary.setBackground(cardBackground(0xCCFFFFFF, dp(28)));
+        summary.setBackground(cardBackground(Ink.SURFACE, dp(28)));
         summary.setPadding(dp(18), dp(18), dp(18), dp(18));
         LinearLayout.LayoutParams summaryParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -128,25 +125,64 @@ public class ReadingStatsActivity extends AppCompatActivity {
         summaryParams.setMargins(0, dp(16), 0, dp(20));
         content.addView(summary, summaryParams);
 
-        addSummaryRow(summary, "今日阅读", formatMinutes(getTodayMillis(recent)));
-        addSummaryRow(summary, "累计阅读", formatMinutes(totalMillis));
-        addSummaryRow(summary, "连续阅读", countReadingStreak(recent) + " 天");
-        addSummaryRow(summary, "在读书籍", reading + " 本");
-        addSummaryRow(summary, "已读完", finished + " 本");
-
+        long today=getTodayMillis(recent);
+        int goal=prefs.getInt("dailyGoalMinutes",30);
+        summary.setBackground(Ink.shape(this,Ink.FILL,24));
+        LinearLayout hero=Ink.row(this);
+        LinearLayout details=Ink.column(this);
+        details.addView(Ink.text(this,"今日阅读",15,Ink.WHITE,true));
+        LinearLayout duration=Ink.row(this);
+        duration.setGravity(android.view.Gravity.BOTTOM);
+        duration.addView(Ink.text(this,String.valueOf(today/60000L),42,Ink.WHITE,true));
+        TextView target=Ink.text(this,goal>0?" / "+goal+" 分钟":" 分钟",14,Ink.WHITE,false);
+        Ink.pad(target,4,0,0,6);duration.addView(target);
+        details.addView(duration);
+        hero.addView(details,Ink.flex());
+        View dial=new View(this){
+            @Override protected void onDraw(Canvas canvas){
+                Paint pen=new Paint(Paint.ANTI_ALIAS_FLAG);
+                pen.setStyle(Paint.Style.STROKE);
+                pen.setStrokeWidth(dp(7));pen.setStrokeCap(Paint.Cap.ROUND);
+                RectF frame=new RectF(dp(6),dp(6),getWidth()-dp(6),getHeight()-dp(6));
+                pen.setColor(0x35ffffff);canvas.drawOval(frame,pen);
+                float fraction=goal>0 ? Math.min(1f,today/(60000f*goal)):0;
+                pen.setColor(Ink.WHITE);canvas.drawArc(frame,-90,360*fraction,false,pen);
+                pen.setStyle(Paint.Style.FILL);pen.setTextSize(dp(14));pen.setTextAlign(Paint.Align.CENTER);
+                canvas.drawText(goal>0?Math.round(fraction*100)+"%":"—",frame.centerX(),frame.centerY()-(pen.ascent()+pen.descent())/2,pen);
+            }
+        };
+        if(goal>0)hero.addView(dial,Ink.size(this,72,72));
+        summary.addView(hero);
+        LinearLayout facts=Ink.row(this);Ink.pad(facts,0,18,0,0);
+        String[] labels={"累计阅读","连续阅读","在读 / 读完"};
+        String[] values={formatMinutes(totalMillis),countReadingStreak(all)+" 天",reading+" / "+finished};
+        for(int i=0;i<labels.length;i++){
+            LinearLayout cell=Ink.column(this);
+            cell.addView(Ink.text(this,labels[i],12,Ink.WHITE,false));
+            cell.addView(Ink.text(this,values[i],15,Ink.WHITE,true));facts.addView(cell,Ink.flex());
+        }
+        summary.addView(facts);
         addChartSection();
+        TextView header=Ink.text(this,"最近阅读",21,Ink.TEXT,true);
+        Ink.pad(header,0,20,0,10);content.addView(header);
+        int count=0;
+        for(com.wjnocal.novelreader.data.BookEntity book:books){
+            if(book.updatedAt<=book.createdAt && book.currentChapterIndex==0 && book.currentPageStartOffset==0 && book.scrollY==0)continue;
+            TextView row=Ink.text(this,book.title+"   ·   第 "+(book.currentChapterIndex+1)+" 章",16,Ink.TEXT,false);
+            row.setSingleLine();row.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            Ink.pad(row,16,14,16,14);row.setBackground(Ink.shape(this,Ink.SURFACE,18));Ink.ripple(row);
+            row.setOnClickListener(v->startActivity(com.wjnocal.novelreader.ui.ReaderActivity.createIntent(this,book.id)));
+            LinearLayout.LayoutParams lp=Ink.size(this,-1,-2);lp.bottomMargin=dp(6);content.addView(row,lp);
+            if(++count>=6)break;
+        }
+        if(count==0)content.addView(Ink.text(this,"翻开第一本书后，阅读记录会显示在这里。",14,Ink.MUTED,false));
     }
 
     private void addHeader() {
         LinearLayout bar = new LinearLayout(this);
         bar.setGravity(android.view.Gravity.CENTER_VERTICAL);
         bar.setOrientation(LinearLayout.HORIZONTAL);
-        TextView back = createText("‹", 38f, 0xFF111111, false);
-        back.setGravity(android.view.Gravity.CENTER);
-        back.setOnClickListener(v -> finish());
-        bar.addView(back, new LinearLayout.LayoutParams(dp(44), dp(50)));
-
-        TextView title = createText("阅读统计", 30f, 0xFF111111, true);
+        TextView title = Ink.text(this,"阅读足迹",31,Ink.TEXT,true);
         LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         titleParams.setMargins(dp(6), 0, 0, 0);
         bar.addView(title, titleParams);
@@ -154,35 +190,23 @@ public class ReadingStatsActivity extends AppCompatActivity {
     }
 
     private void addLoading() {
-        TextView loading = createText("正在整理阅读记录…", 16f, 0xFF666666, false);
+        TextView loading = createText("正在整理阅读记录…", 16f, Ink.MUTED, false);
         loading.setPadding(0, dp(26), 0, 0);
         content.addView(loading);
-    }
-
-    private void addSummaryRow(LinearLayout parent, String label, String value) {
-        LinearLayout row = new LinearLayout(this);
-        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        row.setPadding(0, dp(8), 0, dp(8));
-        TextView labelView = createText(label, 16f, 0xFF666666, false);
-        TextView valueView = createText(value, 22f, 0xFF111111, true);
-        valueView.setGravity(android.view.Gravity.END);
-        row.addView(labelView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        row.addView(valueView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        parent.addView(row);
     }
 
     private void addChartSection() {
         LinearLayout header = new LinearLayout(this);
         header.setGravity(android.view.Gravity.CENTER_VERTICAL);
         header.setOrientation(LinearLayout.HORIZONTAL);
-        TextView section = createText("阅读趋势", 22f, 0xFF111111, true);
+        TextView section = createText("阅读时长", 22f, Ink.TEXT, true);
         header.addView(section, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         header.addView(createModeTabs());
         content.addView(header);
 
         chartContainer = new LinearLayout(this);
         chartContainer.setOrientation(LinearLayout.VERTICAL);
-        chartContainer.setBackground(cardBackground(0xCCFFFFFF, dp(28)));
+        chartContainer.setBackground(cardBackground(Ink.SURFACE, dp(28)));
         chartContainer.setPadding(dp(14), dp(18), dp(14), dp(14));
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -197,15 +221,15 @@ public class ReadingStatsActivity extends AppCompatActivity {
         LinearLayout tabs = new LinearLayout(this);
         tabs.setGravity(android.view.Gravity.CENTER);
         tabs.setPadding(dp(4), dp(4), dp(4), dp(4));
-        tabs.setBackground(cardBackground(0xAAFFFFFF, dp(22)));
-        tabs.addView(createModeTab("按天", MODE_DAY));
-        tabs.addView(createModeTab("按周", MODE_WEEK));
-        tabs.addView(createModeTab("按月", MODE_MONTH));
+        tabs.setBackground(cardBackground(Ink.SURFACE, dp(22)));
+        tabs.addView(createModeTab("日", MODE_DAY));
+        tabs.addView(createModeTab("周", MODE_WEEK));
+        tabs.addView(createModeTab("月", MODE_MONTH));
         return tabs;
     }
 
     private TextView createModeTab(String text, int mode) {
-        TextView tab = createText(text, 15f, chartMode == mode ? 0xFFB64B4B : 0xFF111111, true);
+        TextView tab = createText(text, 15f, chartMode == mode ? Ink.ACCENT : Ink.TEXT, true);
         tab.setGravity(android.view.Gravity.CENTER);
         tab.setPadding(dp(13), dp(7), dp(13), dp(7));
         tab.setBackground(cardModeBackground(chartMode == mode));
@@ -223,7 +247,7 @@ public class ReadingStatsActivity extends AppCompatActivity {
         chartContainer.removeAllViews();
         List<ChartEntry> entries = buildChartEntries(chartMode);
         if (entries.isEmpty()) {
-            TextView empty = createText("暂无记录", 16f, 0xFF666666, false);
+            TextView empty = createText("暂无记录", 16f, Ink.MUTED, false);
             empty.setGravity(android.view.Gravity.CENTER);
             empty.setPadding(0, dp(62), 0, dp(62));
             chartContainer.addView(empty, new LinearLayout.LayoutParams(
@@ -257,11 +281,15 @@ public class ReadingStatsActivity extends AppCompatActivity {
 
     private List<ChartEntry> buildDayEntries() {
         List<ChartEntry> entries = new ArrayList<>();
-        int start = Math.max(0, allDaily.size() - 7);
-        for (int i = start; i < allDaily.size(); i++) {
-            DailyReadingEntity day = allDaily.get(i);
-            String label = day.date == null ? "" : day.date.substring(Math.max(0, day.date.length() - 5));
-            entries.add(new ChartEntry(label, day.readingMillis));
+        java.util.Map<String,Long> days=new java.util.HashMap<>();
+        for (DailyReadingEntity day:allDaily)days.put(day.date,day.readingMillis);
+        Calendar date=Calendar.getInstance();
+        date.add(Calendar.DAY_OF_YEAR,-6);
+        SimpleDateFormat fmt=new SimpleDateFormat("yyyy-MM-dd",Locale.US);
+        for (int i=0;i<7;i++){
+            String day=fmt.format(date.getTime());
+            entries.add(new ChartEntry(day.substring(5),days.getOrDefault(day,0L)));
+            date.add(Calendar.DAY_OF_YEAR,1);
         }
         return entries;
     }
@@ -349,9 +377,9 @@ public class ReadingStatsActivity extends AppCompatActivity {
     }
 
     private GradientDrawable cardModeBackground(boolean selected) {
-        GradientDrawable drawable = cardBackground(selected ? 0xFFFFFFFF : 0x00FFFFFF, dp(18));
+        GradientDrawable drawable = cardBackground(selected ? Ink.SOFT : 0x00FFFFFF, dp(18));
         if (selected) {
-            drawable.setStroke(dp(1), 0x22B64B4B);
+            drawable.setStroke(dp(1), Ink.LINE);
         }
         return drawable;
     }
@@ -425,16 +453,7 @@ public class ReadingStatsActivity extends AppCompatActivity {
         return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
     }
 
-    private void hideSystemBars() {
-        getWindow().getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_FULLSCREEN
-                        | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                        | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                        | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-        );
-    }
+    private void hideSystemBars() { Ink.bars(this); }
 
     private static class ChartEntry {
         final String label;
@@ -455,11 +474,11 @@ public class ReadingStatsActivity extends AppCompatActivity {
 
         BarChartView(android.content.Context context) {
             super(context);
-            barPaint.setColor(0xFFB64B4B);
-            textPaint.setColor(0xFF555555);
+            barPaint.setColor(Ink.ACCENT);
+            textPaint.setColor(Ink.MUTED);
             textPaint.setTextAlign(Paint.Align.CENTER);
             textPaint.setTextSize(dp(12));
-            axisPaint.setColor(0x1F111111);
+            axisPaint.setColor(Ink.LINE);
             axisPaint.setStrokeWidth(dp(1));
         }
 
@@ -494,7 +513,7 @@ public class ReadingStatsActivity extends AppCompatActivity {
             for (int i = 0; i < entries.size(); i++) {
                 ChartEntry entry = entries.get(i);
                 float centerX = left + slot * i + slot / 2f;
-                float percent = Math.max(0.04f, entry.millis / (float) max);
+                float percent = entry.millis == 0 ? 0 : Math.max(0.04f, entry.millis / (float) max);
                 float barHeight = (bottom - top) * percent;
                 rect.set(centerX - barWidth / 2f, bottom - barHeight, centerX + barWidth / 2f, bottom);
                 canvas.drawRoundRect(rect, dp(8), dp(8), barPaint);

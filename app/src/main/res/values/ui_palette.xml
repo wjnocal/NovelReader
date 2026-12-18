@@ -1,0 +1,6 @@
+<resources>
+    <color name="ui_text">#202027</color>
+    <color name="ui_muted">#64646D</color>
+    <color name="ui_card">#FFFFFF</color>
+    <color name="ui_page">#F8F8FA</color>
+</resources>

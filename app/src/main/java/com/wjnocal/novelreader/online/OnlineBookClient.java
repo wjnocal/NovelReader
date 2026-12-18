@@ -73,6 +73,11 @@ public class OnlineBookClient {
     }
 
     public List<OnlineBookResult> search(String keyword, Set<String> sourceIds, OnlineSearchProgress progress) throws Exception {
+        return search(keyword, sourceIds, progress, null);
+    }
+
+    public List<OnlineBookResult> search(String keyword, Set<String> sourceIds, OnlineSearchProgress progress,
+                                         OnlineDownloadCancelToken cancel) throws Exception {
         String cleanKeyword = OnlineBookResult.clean(keyword);
         if (cleanKeyword.isEmpty()) {
             return new ArrayList<>();
@@ -87,7 +92,7 @@ public class OnlineBookClient {
         List<List<OnlineBookResult>> bySource = new ArrayList<>();
         for (int i = 0; i < sources.size(); i++) bySource.add(null);
         AtomicInteger completed = new AtomicInteger();
-        OnlineWorkQueue.run(sources.size(), 4, null, (index, token) -> {
+        OnlineWorkQueue.run(sources.size(), 4, cancel, (index, token) -> {
             OnlineBookSource source = sources.get(index);
             List<OnlineBookResult> found = searchSource(source, cleanKeyword, token);
             synchronized (bySource) {
@@ -101,6 +106,38 @@ public class OnlineBookClient {
         // Stable source ordering regardless of network completion order.
         for (List<OnlineBookResult> found : bySource) allResults.addAll(found);
         return allResults;
+    }
+
+    public static class Preview {
+        public String title, author, intro, source;
+        public int parallelism, total;
+        public final List<String> chapters = new ArrayList<>();
+    }
+
+    public Preview preview(OnlineBookResult result, String url, Set<String> selected, OnlineDownloadCancelToken token) throws Exception {
+        OnlineBookSource source = result == null ? sourceRepository.findEnabledSourceForUrl(url, selected)
+                : sourceRepository.findById(result.sourceId);
+        if (source == null || !source.enabled) throw new IllegalArgumentException("没有匹配的可用书源");
+        if (result == null) {
+            result = new OnlineBookResult();
+            result.url = url;
+            result.bookName = "在线书籍";
+            result.sourceName = source.name;
+            result.sourceId = source.id;
+        }
+        Document detail = http.get(url, source, token, source.book.timeoutMillis);
+        OnlineBookInfo info = parseBookInfo(source, result, detail);
+        List<OnlineChapterRef> toc = parseToc(source, url, detail, token);
+        if (toc.isEmpty()) throw new IllegalStateException("目录为空，请尝试其他书源");
+        Preview p = new Preview();
+        p.title = info.title;
+        p.author = info.author;
+        p.intro = info.intro;
+        p.source = source.name;
+        p.total = toc.size();
+        p.parallelism = Math.max(1, Math.min(8, Math.min(source.crawl.concurrency, toc.size())));
+        for (int i = 0; i < Math.min(toc.size(), 6); i++) p.chapters.add(toc.get(i).title);
+        return p;
     }
 
     public long downloadToLibrary(OnlineBookResult result, OnlineDownloadProgress progress) throws Exception {
@@ -188,7 +225,7 @@ public class OnlineBookClient {
                 book.title = bookInfo.title;
                 book.author = bookInfo.author;
                 book.fileType = "online-" + format;
-                book.category = OnlineBookResult.clean(bookInfo.category).isEmpty() ? "未分类" : bookInfo.category;
+                book.category = "未分类";
                 book.description = bookInfo.intro;
                 book.originalFilePath = originalFile.getAbsolutePath();
                 book.storageDirPath = bookDir.getAbsolutePath();
@@ -215,7 +252,14 @@ public class OnlineBookClient {
                 long committedId = bookId[0];
                 database.beginTransaction();
                 try {
-                    if (firstPublication) committedId = database.bookDao().insert(book);
+                    if (firstPublication) {
+                        committedId = database.bookDao().insert(book);
+                        BookOrigin resume = new BookOrigin();
+                        resume.bookId = committedId;
+                        resume.sourceId = source.id;
+                        resume.bookUrl = result.url;
+                        database.bookDao().rememberOrigin(resume);
+                    }
                     for (int i = from; i < to; i++) {
                         ChapterEntity chapter = new ChapterEntity();
                         chapter.bookId = committedId;
@@ -228,6 +272,7 @@ public class OnlineBookClient {
                     database.setTransactionSuccessful();
                 } finally { database.endTransaction(); }
                 bookId[0] = committedId;
+                if (firstPublication) com.wjnocal.novelreader.Covers.enqueue(context, committedId);
                 if (firstPublication && progress != null) progress.onBookAvailable(committedId);
             });
             List<File> downloaded = downloadChapterContents(source, toc, chaptersDir, cache, progress,

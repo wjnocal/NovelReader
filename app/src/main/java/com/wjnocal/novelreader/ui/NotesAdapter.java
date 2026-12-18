@@ -52,9 +52,9 @@ public class NotesAdapter extends RecyclerView.Adapter<NotesAdapter.NoteViewHold
     public void onBindViewHolder(@NonNull NoteViewHolder holder, int position) {
         NoteEntity note = notes.get(position);
         holder.title.setText(note.chapterTitle == null ? "阅读笔记" : note.chapterTitle);
-        holder.title.setTextColor(0xFF222222);
+        holder.title.setTextColor(com.wjnocal.novelreader.Ink.TEXT);
         holder.meta.setText("第 " + (note.pageIndex + 1) + " 页 · " + dateFormat.format(new Date(note.createdAt)));
-        holder.meta.setTextColor(0xFF666666);
+        holder.meta.setTextColor(com.wjnocal.novelreader.Ink.MUTED);
         String chapter = note.chapterTitle == null ? "\u5f53\u524d\u7ae0\u8282" : note.chapterTitle;
         String body = displayNoteText(note.noteText);
         if (body == null || body.trim().isEmpty()) {
@@ -63,7 +63,7 @@ public class NotesAdapter extends RecyclerView.Adapter<NotesAdapter.NoteViewHold
         } else {
             holder.summary.setText(chapter + "\uff1a" + body.trim());
         }
-        holder.summary.setTextColor(0xFF333333);
+        holder.summary.setTextColor(com.wjnocal.novelreader.Ink.TEXT);
         holder.itemView.setBackgroundColor(0x00000000);
         holder.itemView.setOnClickListener(v -> listener.onNoteClick(note));
         holder.itemView.setOnLongClickListener(v -> {

@@ -71,6 +71,7 @@ import androidx.room.InvalidationTracker;
 
 import com.wjnocal.novelreader.R;
 import com.wjnocal.novelreader.OnboardingManager;
+import com.wjnocal.novelreader.Ink;
 import com.wjnocal.novelreader.UserProfile;
 import com.wjnocal.novelreader.data.AppDatabase;
 import com.wjnocal.novelreader.data.BookEntity;
@@ -350,6 +351,9 @@ public class ReaderActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        ++openVersion;
+        ++windowVersion;
+        statusHandler.removeCallbacks(settleReading);
         if (comicReader != null) comicReader.close();
         database.getInvalidationTracker().removeObserver(downloadedChaptersObserver);
         statusHandler.removeCallbacks(refreshDownloadedChaptersRunnable);
@@ -386,6 +390,7 @@ public class ReaderActivity extends AppCompatActivity {
         scrollView = findViewById(R.id.readerScrollView);
         titleView = findViewById(R.id.chapterTitle);
         contentView = findViewById(R.id.chapterContent);
+        readingStack = findViewById(R.id.readingStack);
         pageTransitionView = findViewById(R.id.pageTransitionView);
         pageIndicator = findViewById(R.id.pageIndicator);
         timeView = findViewById(R.id.readerTime);
@@ -482,6 +487,7 @@ public class ReaderActivity extends AppCompatActivity {
             openChapter(chapter.chapterIndex, 0, 0);
         });
         catalogRecyclerView.setAdapter(chaptersAdapter);
+        ((CatalogRail)findViewById(R.id.catalogRail)).bind(catalogRecyclerView);
 
         bookmarksAdapter = new BookmarksAdapter(bookmark -> {
             readerDrawer.closeDrawer(GravityCompat.START);
@@ -564,6 +570,7 @@ public class ReaderActivity extends AppCompatActivity {
                 if (pageAnimating || pageDragActive) {
                     return;
                 }
+                activateTouchedLeaf(e);
                 beginTextSelection(e);
             }
         });
@@ -580,6 +587,7 @@ public class ReaderActivity extends AppCompatActivity {
             if (event.getActionMasked() == MotionEvent.ACTION_UP) {
                 CommentBubbleSpan bubble = findCommentBubbleAtTouch(event);
                 if (bubble != null) {
+                    activateTouchedLeaf(event);
                     setReaderControlsVisible(false, true);
                     showCommentSheetForRange(bubble.target.selectedText, bubble.target.start, bubble.target.end, false);
                     return true;
@@ -589,7 +597,13 @@ public class ReaderActivity extends AppCompatActivity {
             return isPagedMode();
         };
         scrollView.setOnTouchListener(listener);
-        contentView.setOnTouchListener(listener);
+        scrollView.setOnScrollChangeListener((v,x,y,oldX,oldY) -> {
+            if (!leaves.isEmpty() && !adjustingStack && !textSelectionActive) {
+                followScroll();
+                statusHandler.removeCallbacks(settleReading);
+                statusHandler.postDelayed(settleReading, 320);
+            }
+        });
         pageTransitionView.setOnTouchListener(listener);
     }
 
@@ -759,6 +773,7 @@ public class ReaderActivity extends AppCompatActivity {
                 // Updating the catalog must not reload the open chapter or move the reading position.
                 chaptersAdapter.submitList(chapters, book.currentChapterIndex);
                 nextButton.setEnabled(book.currentChapterIndex < Math.max(chapters.size(), book.totalChapters) - 1);
+                requestNeighbors();
                 updateNovelProgress();
             });
         });
@@ -924,7 +939,7 @@ public class ReaderActivity extends AppCompatActivity {
         if (book == null || !OnboardingManager.shouldShowReaderGuide(this) || isFinishing()) {
             return;
         }
-        new android.app.AlertDialog.Builder(this)
+        new com.wjnocal.novelreader.Ink.Prompt(this)
                 .setTitle("阅读操作")
                 .setMessage("轻触屏幕呼出阅读菜单。\n\n翻页与滚动可在阅读设置中切换。\n\n长按文字可以添加笔记；目录、书签和笔记都在阅读菜单中。")
                 .setNegativeButton("跳过", (dialog, which) -> OnboardingManager.completeReaderGuide(this))
@@ -944,14 +959,17 @@ public class ReaderActivity extends AppCompatActivity {
         }
         clearTextSelection();
         clearCommentBubbles();
+        int ticket = ++openVersion;
         ChapterEntity chapter = chapters.get(index);
         executor.execute(() -> {
             try {
                 String content = readText(new File(chapter.contentPath));
                 runOnUiThread(() -> {
+                    if (ticket != openVersion || isDestroyed() || isFinishing()) return;
                     setReaderControlsVisible(false, false);
                     book.currentChapterIndex = index;
                     book.scrollY = targetScrollY;
+                    book.currentPageStartOffset = targetPageStartOffset == OPEN_LAST_PAGE ? 0 : Math.max(0, targetPageStartOffset);
                     currentChapterTitle = chapter.title;
                     titleView.setText(chapter.title);
                     buildCurrentDisplayText(chapter.title, content);
@@ -960,7 +978,7 @@ public class ReaderActivity extends AppCompatActivity {
                     if (isPagedMode()) {
                         renderPagedChapter(targetPageStartOffset, direction);
                     } else {
-                        renderScrollChapter(targetScrollY);
+                        renderScrollChapter(targetScrollY, book.currentPageStartOffset);
                     }
                     refreshDrawerLists();
                     updateBookmarkButton();
@@ -976,29 +994,229 @@ public class ReaderActivity extends AppCompatActivity {
         });
     }
 
-    private void buildCurrentDisplayText(String chapterTitle, String content) {
+    private static String displayText(String chapterTitle, String content) {
         String title = chapterTitle == null ? "" : chapterTitle.trim();
         String body = content == null ? "" : content.trim();
-        if (!title.isEmpty() && body.startsWith(title)) {
-            body = body.substring(title.length()).trim();
-        }
-        currentChapterTitle = title;
-        currentTitleLength = title.length();
-        currentDisplayText = title.isEmpty() ? body : title + "\n\n" + body;
+        if (!title.isEmpty() && body.startsWith(title)) body = body.substring(title.length()).trim();
+        return title.isEmpty() ? body : title + "\n\n" + body;
     }
 
-    private void renderScrollChapter(int targetScrollY) {
+    private void buildCurrentDisplayText(String chapterTitle, String content) {
+        currentChapterTitle = chapterTitle == null ? "" : chapterTitle.trim();
+        currentTitleLength = currentChapterTitle.length();
+        currentDisplayText = displayText(chapterTitle, content);
+    }
+
+    // Keep a small moving window. Coordinates saved to Room are relative to one chapter,
+    // never to the current arrangement of the views above it.
+    private LinearLayout readingStack;
+    private int windowVersion, openVersion;
+    private boolean adjustingStack;
+    private final java.util.TreeMap<Integer, TextView> leaves = new java.util.TreeMap<>();
+    private final java.util.HashSet<Integer> requested = new java.util.HashSet<>();
+    private final Runnable settleReading = () -> {
+        if (!leaves.isEmpty() && !adjustingStack && !textSelectionActive && !isDestroyed()) {
+            followScroll();
+            trimWindow();
+            saveProgress();
+        }
+    };
+
+    private void resetWindow() {
+        windowVersion++;
+        statusHandler.removeCallbacks(settleReading);
+        adjustingStack = false;
+        requested.clear();
+        leaves.clear();
+        if (readingStack.getChildCount() != 1 || readingStack.getChildAt(0) != contentView) {
+            readingStack.removeAllViews();
+            readingStack.addView(contentView);
+        }
+        contentView.setTag(null);
+    }
+
+    private void renderScrollChapter(int y) { renderScrollChapter(y, 0); }
+
+    private void renderScrollChapter(int y, int offset) {
+        resetWindow();
         resetPageTransition();
+        int version = windowVersion;
         renderedTextStartOffset = 0;
         contentView.setText(formatTextSlice(0, currentDisplayText.length()));
-        contentView.post(this::renderCommentBubbles);
         pageIndicator.setVisibility(View.GONE);
-        scrollView.setFillViewport(true);
-        scrollView.post(() -> {
-            scrollView.scrollTo(0, targetScrollY);
-            renderCommentBubbles();
+        scrollView.setFillViewport(false);
+        if (!onlineMode) {
+            leaves.put(book.currentChapterIndex, contentView);
+            contentView.setTag(currentDisplayText);
+        }
+        adjustingStack = true;
+        beforeDraw(() -> {
+            if (version != windowVersion) return;
+            Layout layout = contentView.getLayout();
+            int line = layout == null || offset <= 0 ? 0 :
+                    layout.getLineTop(layout.getLineForOffset(Math.min(offset, layout.getText().length())));
+            scrollView.scrollTo(0, y > 0 ? y : line);
+            adjustingStack = false;
+            rememberLine();
+            requestNeighbors();
         });
         updateNovelProgress();
+    }
+
+    private void beforeDraw(Runnable task) {
+        androidx.core.view.OneShotPreDrawListener.add(scrollView, task);
+        scrollView.invalidate();
+    }
+
+    private void requestNeighbors() {
+        if (leaves.isEmpty() || isDestroyed() || executor.isShutdown()) return;
+        int first = leaves.firstKey(), last = leaves.lastKey();
+        if (last - book.currentChapterIndex < 2) fetchLeaf(last + 1);
+        if (book.currentChapterIndex - first < 2) fetchLeaf(first - 1);
+    }
+
+    private void fetchLeaf(int index) {
+        if (index < 0 || index >= chapters.size() || !requested.add(index)) return;
+        int version = windowVersion;
+        ChapterEntity chapter = chapters.get(index);
+        executor.execute(() -> {
+            try {
+                String body = readText(new File(chapter.contentPath));
+                runOnUiThread(() -> attachLeaf(version, index, chapter.title, body));
+            } catch (Exception error) {
+                runOnUiThread(() -> { if (version == windowVersion) requested.remove(index); });
+            }
+        });
+    }
+
+    private void attachLeaf(int version, int index, String title, String body) {
+        if (isDestroyed() || version != windowVersion || leaves.isEmpty()) return;
+        if (adjustingStack) {
+            beforeDraw(() -> attachLeaf(version, index, title, body));
+            return;
+        }
+        requested.remove(index);
+        if (index != leaves.firstKey() - 1 && index != leaves.lastKey() + 1) return;
+        TextView leaf = new TextView(this);
+        styleBody(leaf);
+        String display = displayText(title, body);
+        leaf.setTag(display);
+        // Format against this chapter's own note and title offsets.
+        CharSequence styled = formatNeighbor(index, title, display);
+        leaf.setText(styled);
+        boolean prepend = index < leaves.firstKey();
+        leaves.put(index, leaf);
+        if (prepend) anchorStack();
+        readingStack.addView(leaf, prepend ? 0 : -1, new LinearLayout.LayoutParams(-1, -2));
+        scrollView.requestLayout();
+        if (!prepend) requestNeighbors();
+    }
+
+    private void anchorStack() {
+        TextView anchor = contentView;
+        int oldTop = anchor.getTop(), version = windowVersion;
+        adjustingStack = true;
+        beforeDraw(() -> {
+            if (version != windowVersion) return;
+            scrollView.scrollBy(0, anchor.getTop() - oldTop);
+            adjustingStack = false;
+            requestNeighbors();
+        });
+    }
+
+    private void followScroll() {
+        if (leaves.isEmpty() || adjustingStack || textSelectionActive) return;
+        int mid = scrollView.getScrollY() + contentView.getPaddingTop();
+        int index = leaves.firstKey();
+        for (java.util.Map.Entry<Integer, TextView> entry : leaves.entrySet()) {
+            if (entry.getValue().getHeight() <= 0) continue;
+            if (entry.getValue().getTop() > mid) break;
+            index = entry.getKey();
+        }
+        if (!scrollView.canScrollVertically(1) && leaves.lastKey() == chapters.size() - 1
+                && scrollView.getScrollY() > 0) index = leaves.lastKey();
+        activateLeaf(index);
+        rememberLine();
+        requestNeighbors();
+        updateNovelProgress();
+        updateBookmarkButton();
+    }
+
+    // A ScrollView fling keeps its own absolute destination. Remove preceding
+    // chapters only once it settles, otherwise a fling can skip an entire chapter.
+    private void trimWindow() {
+        int index = book.currentChapterIndex;
+        if (index - leaves.firstKey() > 3) {
+            anchorStack();
+            while (index - leaves.firstKey() > 3) readingStack.removeView(leaves.pollFirstEntry().getValue());
+        }
+        while (leaves.lastKey() - index > 3) readingStack.removeView(leaves.pollLastEntry().getValue());
+    }
+
+    private void activateLeaf(int index) {
+        if (book.currentChapterIndex == index || !leaves.containsKey(index)) return;
+        contentView.setId(View.NO_ID);
+        contentView = leaves.get(index);
+        contentView.setId(R.id.chapterContent);
+        book.currentChapterIndex = index;
+        currentDisplayText = (String) contentView.getTag();
+        currentChapterTitle = chapters.get(index).title;
+        currentTitleLength = currentChapterTitle == null ? 0 : currentChapterTitle.trim().length();
+        titleView.setText(currentChapterTitle);
+        previousButton.setEnabled(index > 0);
+        nextButton.setEnabled(index + 1 < chapters.size() || hasPendingDownloadChapters());
+        refreshDrawerLists();
+    }
+
+    private void activateTouchedLeaf(MotionEvent event) {
+        if (leaves.isEmpty() || adjustingStack || textSelectionActive) return;
+        int[] at = new int[2];
+        readingStack.getLocationOnScreen(at);
+        float y = event.getRawY() - at[1];
+        for (java.util.Map.Entry<Integer, TextView> entry : leaves.entrySet()) {
+            TextView view = entry.getValue();
+            if (view.getTop() <= y && y < view.getBottom()) {
+                activateLeaf(entry.getKey());
+                return;
+            }
+        }
+    }
+
+    private void rememberLine() {
+        if (leaves.isEmpty() || adjustingStack || contentView.getLayout() == null) return;
+        Layout layout = contentView.getLayout();
+        book.scrollY = Math.max(0, scrollView.getScrollY() - contentView.getTop());
+        book.currentPageStartOffset = layout.getLineStart(layout.getLineForVertical(book.scrollY));
+        book.currentPageIndex = 0;
+    }
+
+    private CharSequence formatNeighbor(int index, String title, String display) {
+        String saved = currentDisplayText;
+        int length = currentTitleLength;
+        try {
+            currentDisplayText = display;
+            currentTitleLength = title == null ? 0 : title.trim().length();
+            stylingChapter = index;
+            return formatTextSlice(0, display.length());
+        } finally {
+            stylingChapter = -1;
+            currentTitleLength = length;
+            currentDisplayText = saved;
+        }
+    }
+
+    private int stylingChapter = -1;
+
+    private void styleBody(TextView leaf) {
+        leaf.setTypeface(contentView.getTypeface());
+        leaf.setTextColor(contentView.getCurrentTextColor());
+        leaf.setIncludeFontPadding(false);
+        leaf.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, contentView.getTextSize());
+        leaf.setLineSpacing(0, settings.lineSpacingMultiplier);
+        leaf.setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE);
+        leaf.setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE);
+        leaf.setPadding(contentView.getPaddingLeft(), contentView.getPaddingTop(),
+                contentView.getPaddingRight(), contentView.getPaddingBottom());
     }
 
     private void renderPagedChapter(int targetPageStartOffset) {
@@ -1006,9 +1224,13 @@ public class ReaderActivity extends AppCompatActivity {
     }
 
     private void renderPagedChapter(int targetPageStartOffset, int direction) {
+        resetWindow();
+        int version = windowVersion;
+        scrollView.setFillViewport(true);
         pageIndicator.setVisibility(readerControlsVisible ? View.VISIBLE : View.GONE);
         scrollView.scrollTo(0, 0);
         contentView.post(() -> {
+            if (version != windowVersion || isDestroyed()) return;
             int availableWidth = contentView.getWidth() - contentView.getPaddingStart() - contentView.getPaddingEnd();
             int availableHeight = getPagedContentHeight();
             CharSequence measuredText = formatTextForPagination();
@@ -1017,7 +1239,7 @@ public class ReaderActivity extends AppCompatActivity {
                     contentView.getPaint(),
                     availableWidth,
                     availableHeight,
-                    dp(Math.round(settings.paragraphSpacingDp)),
+                    0,
                     settings.lineSpacingMultiplier
             );
             int pageIndex = targetPageStartOffset == OPEN_LAST_PAGE
@@ -1108,7 +1330,7 @@ public class ReaderActivity extends AppCompatActivity {
         applyTitleStyle(styled, safeStart);
         applyFirstLineIndent(styled, pageText, safeStart);
         applyNoteUnderlines(styled, safeStart, safeEnd);
-        applyActiveSelectionHighlight(styled, safeStart, safeEnd);
+        if (stylingChapter < 0) applyActiveSelectionHighlight(styled, safeStart, safeEnd);
         appendCommentBubbles(styled, safeStart, safeEnd);
         return styled;
     }
@@ -1140,7 +1362,7 @@ public class ReaderActivity extends AppCompatActivity {
     }
 
     private void applyFirstLineIndent(SpannableStringBuilder styled, String pageText, int sliceStart) {
-        if (settings == null || settings.firstLineIndentEm <= 0f || TextUtils.isEmpty(pageText)) {
+        if (settings == null || TextUtils.isEmpty(pageText)) {
             return;
         }
         int indent = Math.round(contentView.getTextSize() * settings.firstLineIndentEm);
@@ -1152,7 +1374,18 @@ public class ReaderActivity extends AppCompatActivity {
             }
             int absoluteStart = sliceStart + paragraphStart;
             boolean titleParagraph = absoluteStart == 0 && currentTitleLength > 0 && paragraphStart < currentTitleLength;
-            if (!titleParagraph && paragraphEnd > paragraphStart) {
+            boolean startsParagraph = absoluteStart == 0 || currentDisplayText.charAt(absoluteStart - 1) == '\n';
+            if (settings.paragraphSpacingDp > 0 && paragraphEnd < pageText.length() && paragraphEnd > paragraphStart) {
+                int gap = dp(Math.round(settings.paragraphSpacingDp));
+                styled.setSpan((android.text.style.LineHeightSpan) (txt, from, to, origin, v, fm) -> {
+                    if (to > from && txt.charAt(to - 1) == '\n') {
+                        fm.descent += gap;
+                        fm.bottom += gap;
+                    }
+                }, paragraphEnd, paragraphEnd + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+            if (indent > 0 && startsParagraph && !titleParagraph && paragraphEnd > paragraphStart
+                    && pageText.charAt(paragraphStart) != '　') {
                 styled.setSpan(
                         new LeadingMarginSpan.Standard(indent, 0),
                         paragraphStart,
@@ -1169,7 +1402,7 @@ public class ReaderActivity extends AppCompatActivity {
             return;
         }
         for (NoteEntity note : notes) {
-            if (note.chapterIndex != book.currentChapterIndex
+            if (note.chapterIndex != (stylingChapter < 0 ? book.currentChapterIndex : stylingChapter)
                     || TextUtils.isEmpty(note.selectedText)
                     || !TextUtils.isEmpty(note.noteText)) {
                 continue;
@@ -1228,7 +1461,7 @@ public class ReaderActivity extends AppCompatActivity {
         int localOffset = layout.getOffsetForHorizontal(line, x);
         int absoluteOffset = renderedTextStartOffset + localOffset;
         for (NoteEntity note : notes) {
-            if (note.chapterIndex != book.currentChapterIndex || TextUtils.isEmpty(note.selectedText)) {
+            if (note.chapterIndex != (stylingChapter < 0 ? book.currentChapterIndex : stylingChapter) || TextUtils.isEmpty(note.selectedText)) {
                 continue;
             }
             int noteStart = Math.max(0, note.pageStartOffset);
@@ -1567,7 +1800,7 @@ public class ReaderActivity extends AppCompatActivity {
             return result;
         }
         for (NoteEntity note : notes) {
-            if (note.chapterIndex != book.currentChapterIndex
+            if (note.chapterIndex != (stylingChapter < 0 ? book.currentChapterIndex : stylingChapter)
                     || TextUtils.isEmpty(note.selectedText)
                     || !TextUtils.isEmpty(note.noteText)) {
                 continue;
@@ -1876,7 +2109,7 @@ public class ReaderActivity extends AppCompatActivity {
     private List<CommentBubbleTarget> collectCommentBubbleTargets(int sliceStart, int sliceEnd) {
         List<CommentBubbleTarget> targets = new ArrayList<>();
         for (NoteEntity note : notes) {
-            if (note.chapterIndex != book.currentChapterIndex || TextUtils.isEmpty(note.selectedText) || TextUtils.isEmpty(note.noteText)) {
+            if (note.chapterIndex != (stylingChapter < 0 ? book.currentChapterIndex : stylingChapter) || TextUtils.isEmpty(note.selectedText) || TextUtils.isEmpty(note.noteText)) {
                 continue;
             }
             int[] paragraph = paragraphRangeForOffset(note.pageStartOffset);
@@ -2244,11 +2477,11 @@ public class ReaderActivity extends AppCompatActivity {
     }
 
     private int dragWidth() {
-        return Math.max(1, Math.max(contentView.getWidth(), root.getWidth()));
+        return Math.max(1, Math.max(contentView.getWidth(), root.getWidth())) + dp(36);
     }
 
     private void animatePageTransition(CharSequence oldPageText, int direction) {
-        int width = Math.max(contentView.getWidth(), root.getWidth());
+        int width = dragWidth();
         if (width <= 0) {
             pageAnimating = false;
             return;
@@ -2324,7 +2557,7 @@ public class ReaderActivity extends AppCompatActivity {
     }
 
     private void primePageTransition(CharSequence oldPageText, int direction) {
-        int width = Math.max(contentView.getWidth(), root.getWidth());
+        int width = dragWidth();
         if (width <= 0) {
             return;
         }
@@ -2462,7 +2695,7 @@ public class ReaderActivity extends AppCompatActivity {
         if (comicReader != null || isPagedMode()) {
             book.scrollY = 0;
         } else {
-            book.scrollY = scrollView == null ? book.scrollY : scrollView.getScrollY();
+            rememberLine();
         }
         book.updatedAt = System.currentTimeMillis();
         book.syncUpdatedAt = book.updatedAt;
@@ -2519,10 +2752,10 @@ public class ReaderActivity extends AppCompatActivity {
         bookmarksRecyclerView.setVisibility(bookmarksPage && !bookmarks.isEmpty() ? View.VISIBLE : View.GONE);
         notesRecyclerView.setVisibility(notesPage && !notes.isEmpty() ? View.VISIBLE : View.GONE);
         emptyBookmarksView.setVisibility((bookmarksPage && bookmarks.isEmpty()) || (notesPage && notes.isEmpty()) ? View.VISIBLE : View.GONE);
-        catalogRecyclerView.setVisibility(catalogPage ? View.VISIBLE : View.GONE);
-        bookmarksTab.setTextColor(bookmarksPage ? 0xFFB95A52 : drawerNormalTextColor);
-        catalogTab.setTextColor(catalogPage ? 0xFFB95A52 : drawerNormalTextColor);
-        notesTab.setTextColor(notesPage ? 0xFFB95A52 : drawerNormalTextColor);
+        findViewById(R.id.catalogPane).setVisibility(catalogPage ? View.VISIBLE : View.GONE);
+        bookmarksTab.setTextColor(bookmarksPage ? Ink.ACCENT : drawerNormalTextColor);
+        catalogTab.setTextColor(catalogPage ? Ink.ACCENT : drawerNormalTextColor);
+        notesTab.setTextColor(notesPage ? Ink.ACCENT : drawerNormalTextColor);
         bookmarksTab.setTypeface(null, bookmarksPage ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
         catalogTab.setTypeface(null, catalogPage ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
         notesTab.setTypeface(null, notesPage ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
@@ -2582,7 +2815,7 @@ public class ReaderActivity extends AppCompatActivity {
         if (book == null || TextUtils.isEmpty(currentDisplayText)) {
             return;
         }
-        int pageStart = isPagedMode() ? book.currentPageStartOffset : 0;
+        int pageStart = book.currentPageStartOffset;
         String selectedText = buildBookmarkSummary(pageStart);
         showNoteEditorDialog(null, selectedText);
     }
@@ -2969,7 +3202,7 @@ public class ReaderActivity extends AppCompatActivity {
         if (book == null) {
             return;
         }
-        int start = isPagedMode() ? book.currentPageStartOffset : 0;
+        int start = book.currentPageStartOffset;
         int end = Math.min(currentDisplayText.length(), start + (selectedText == null ? 0 : selectedText.length()));
         saveNoteAtRange(start, end, noteText, color);
     }
@@ -3108,7 +3341,7 @@ public class ReaderActivity extends AppCompatActivity {
             return;
         }
         int chapterIndex = book.currentChapterIndex;
-        int pageStart = isPagedMode() ? book.currentPageStartOffset : 0;
+        int pageStart = book.currentPageStartOffset;
         int pageIndex = isPagedMode() ? book.currentPageIndex : 0;
         executor.execute(() -> {
             BookmarkEntity existing = database.bookmarkDao().getAtPage(bookId, chapterIndex, pageStart);
@@ -3148,7 +3381,7 @@ public class ReaderActivity extends AppCompatActivity {
         if (bookmarkButton == null || book == null) {
             return;
         }
-        int pageStart = isPagedMode() ? book.currentPageStartOffset : 0;
+        int pageStart = book.currentPageStartOffset;
         boolean bookmarked = false;
         for (BookmarkEntity bookmark : bookmarks) {
             if (bookmark.chapterIndex == book.currentChapterIndex && bookmark.pageStartOffset == pageStart) {
@@ -3157,14 +3390,23 @@ public class ReaderActivity extends AppCompatActivity {
             }
         }
         bookmarkButton.setText(bookmarked ? "已收藏" : "收藏");
-        bookmarkButton.setTextColor(bookmarked ? 0xFFF0ECE6 : 0xFFD8D0C8);
+        bookmarkButton.setTextColor(bookmarked ? 0xFFF0ECE6 : 0xFFEEEEF2);
     }
 
     private void updateNovelProgress() {
         if (novelProgressBar == null || book == null || chapters.isEmpty()) {
             return;
         }
-        float progress = (book.currentChapterIndex + 1f) / (float) Math.max(chapters.size(), book.totalChapters);
+        int total = Math.max(chapters.size(), book.totalChapters);
+        boolean paged = isPagedMode() && currentPages != null && !currentPages.isEmpty();
+        float chapterFraction = paged ? (book.currentPageIndex+1f)/currentPages.size()
+                : Math.min(1f, (book.scrollY+scrollView.getHeight())/(float)Math.max(1,contentView.getHeight()));
+        float progress = (book.currentChapterIndex + chapterFraction) / total;
+        TextView position = findViewById(R.id.readerPosition);
+        if (comicReader == null) {
+            String detail = paged ? (book.currentPageIndex+1)+" / "+currentPages.size() : Math.round(progress*100)+"%";
+            position.setText(currentChapterTitle+"   ·   "+detail);
+        }
         novelProgressBar.setProgress(Math.max(0, Math.min(10000, Math.round(progress * 10000f))));
     }
 
@@ -3251,21 +3493,26 @@ public class ReaderActivity extends AppCompatActivity {
         if (!txtBook) {
             setChapterSplitOptionsVisible(false, false);
         }
-        int selectedColor = 0xFF8A7770;
-        int normalColor = 0xFF5F5A5A;
-        pagedModeButton.setBackgroundColor(settings.readMode == MODE_PAGED ? selectedColor : normalColor);
-        scrollModeButton.setBackgroundColor(settings.readMode == MODE_SCROLL ? selectedColor : normalColor);
-        lightThemeButton.setBackgroundColor(settings.themeMode == 0 ? selectedColor : normalColor);
-        darkThemeButton.setBackgroundColor(settings.themeMode == 1 ? selectedColor : normalColor);
-        eyeThemeButton.setBackgroundColor(settings.themeMode == 2 ? selectedColor : normalColor);
-        paperThemeButton.setBackgroundColor(settings.themeMode == 3 ? selectedColor : normalColor);
-        grayThemeButton.setBackgroundColor(settings.themeMode == 4 ? selectedColor : normalColor);
-        greenThemeButton.setBackgroundColor(settings.themeMode == 5 ? selectedColor : normalColor);
-        systemFontButton.setBackgroundColor(settings.fontMode == 0 ? selectedColor : normalColor);
-        serifFontButton.setBackgroundColor(settings.fontMode == 1 ? selectedColor : normalColor);
-        monoFontButton.setBackgroundColor(settings.fontMode == 2 ? selectedColor : normalColor);
-        slideTurnButton.setBackgroundColor(settings.pageTurnMode == 0 ? selectedColor : normalColor);
-        simulatedTurnButton.setBackgroundColor(settings.pageTurnMode == 1 ? selectedColor : normalColor);
+        option(pagedModeButton, settings.readMode == MODE_PAGED);
+        option(scrollModeButton, settings.readMode == MODE_SCROLL);
+        option(lightThemeButton, settings.themeMode == 0);
+        option(darkThemeButton, settings.themeMode == 1);
+        option(eyeThemeButton, settings.themeMode == 2);
+        option(paperThemeButton, settings.themeMode == 3);
+        option(grayThemeButton, settings.themeMode == 4);
+        option(greenThemeButton, settings.themeMode == 5);
+        option(systemFontButton, settings.fontMode == 0);
+        option(serifFontButton, settings.fontMode == 1);
+        option(monoFontButton, settings.fontMode == 2);
+        option(slideTurnButton, settings.pageTurnMode == 0);
+        option(simulatedTurnButton, settings.pageTurnMode == 1);
+    }
+
+    private void option(TextView button, boolean selected) {
+        button.setBackground(Ink.shape(this,selected ? Ink.SOFT : Ink.PANEL_CONTROL,18));
+        button.setTextColor(selected ? Ink.ACCENT : android.graphics.Color.WHITE);
+        button.setSelected(selected);
+        Ink.ripple(button);
     }
 
     private void toggleChapterSplitOptions() {
@@ -3373,7 +3620,7 @@ public class ReaderActivity extends AppCompatActivity {
         }
         boolean selected = book.chapterSplitMode == mode;
         option.setText((selected ? "✓ " : "") + TxtParser.labelForMode(mode));
-        option.setBackgroundColor(selected ? 0xFF8A7770 : 0xFF3E3936);
+        option.setBackground(Ink.shape(this, selected ? Ink.FILL : Ink.PANEL_CONTROL, 16));
         option.setTextColor(selected ? 0xFFFFFFFF : 0xFFF0ECE6);
     }
 
@@ -3455,13 +3702,15 @@ public class ReaderActivity extends AppCompatActivity {
     }
 
     private void switchReadMode(int mode) {
+        if (settings.readMode == mode || book == null) return;
+        rememberLine();
         settings.readMode = mode;
         updateSettingsPanelValues();
         saveSettings();
         if (mode == MODE_PAGED) {
             renderPagedChapter(book.currentPageStartOffset);
         } else {
-            renderScrollChapter(book.scrollY);
+            renderScrollChapter(0, book.currentPageStartOffset);
         }
     }
 
@@ -3486,7 +3735,7 @@ public class ReaderActivity extends AppCompatActivity {
         if (isPagedMode()) {
             renderPagedChapter(book.currentPageStartOffset);
         } else {
-            renderScrollChapter(scrollView.getScrollY());
+            renderScrollChapter(0, book.currentPageStartOffset);
         }
     }
 
@@ -3523,17 +3772,38 @@ public class ReaderActivity extends AppCompatActivity {
                 break;
         }
         root.setBackgroundColor(background);
-        drawerPanel.setBackgroundColor(background);
-        drawerNormalTextColor = text;
+        for (View panel : new View[]{toolbar,chapterNav,settingsPanel}) {
+            android.graphics.drawable.GradientDrawable shape = Ink.shape(this,Ink.PANEL,0);
+            float r=dp(25);
+            shape.setCornerRadii(panel==toolbar?new float[]{0,0,0,0,r,r,r,r}:new float[]{r,r,r,r,0,0,0,0});
+            panel.setBackground(shape);
+        }
+        settingsPanel.getLayoutParams().height=Math.min(dp(510),(int)(getResources().getDisplayMetrics().heightPixels*.72f));
+        for (SeekBar slider:new SeekBar[]{brightnessSeekBar,textSizeSeekBar,lineSpacingSeekBar,
+                paragraphSpacingSeekBar,firstLineIndentSeekBar,pageMarginSeekBar}){
+            android.content.res.ColorStateList color=android.content.res.ColorStateList.valueOf(Ink.LIGHT_ACCENT);
+            slider.setProgressTintList(color);slider.setThumbTintList(color);
+            slider.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(Ink.PANEL_CONTROL));
+        }
+        option(chapterSplitButton,false);
+        TextView position = findViewById(R.id.readerPosition);
+        position.setTextColor(text);position.setAlpha(.68f);
+        drawerPanel.setBackgroundColor(Ink.PAPER);
+        for (View indicator : new View[]{catalogIndicator,bookmarksIndicator,notesIndicator}) {
+            indicator.setBackgroundColor(Ink.ACCENT);
+        }
+        novelProgressBar.setProgressTintList(android.content.res.ColorStateList.valueOf(Ink.LIGHT_ACCENT));
+        drawerNormalTextColor = Ink.TEXT;
         titleView.setTextColor(0xFFF0ECE6);
         contentView.setTextColor(text);
         pageTransitionView.setTextColor(text);
-        pageIndicator.setTextColor(0xFFD8D0C8);
+        pageIndicator.setTextColor(0xFFEEEEF2);
         timeView.setTextColor(text);
         batteryView.setTextColor(text);
-        drawerBookTitle.setTextColor(text);
+        drawerBookTitle.setTextColor(Ink.TEXT);
+        emptyBookmarksView.setTextColor(Ink.MUTED);
         if (chaptersAdapter != null) {
-            chaptersAdapter.setNormalTextColor(text);
+            chaptersAdapter.setNormalTextColor(Ink.TEXT);
         }
         Typeface typeface;
         if (settings.fontMode == 1) {
@@ -3550,15 +3820,18 @@ public class ReaderActivity extends AppCompatActivity {
         contentView.setTypeface(typeface);
         contentView.setIncludeFontPadding(false);
         contentView.setTextSize(settings.textSizeSp);
-        contentView.setLineSpacing(dp(Math.round(settings.paragraphSpacingDp)), settings.lineSpacingMultiplier);
+        contentView.setLineSpacing(0, settings.lineSpacingMultiplier);
         contentView.setPadding(horizontalPadding, topPadding, horizontalPadding, bottomPadding);
         pageTransitionView.setTypeface(typeface);
         pageTransitionView.setIncludeFontPadding(false);
         pageTransitionView.setTextSize(settings.textSizeSp);
-        pageTransitionView.setLineSpacing(dp(Math.round(settings.paragraphSpacingDp)), settings.lineSpacingMultiplier);
+        pageTransitionView.setLineSpacing(0, settings.lineSpacingMultiplier);
         pageTransitionView.setPadding(horizontalPadding, topPadding, horizontalPadding, bottomPadding);
-        previousButton.setTextColor(0xFFD8D0C8);
-        nextButton.setTextColor(0xFFD8D0C8);
+        styleBody(contentView);
+        styleBody(pageTransitionView);
+        for (TextView leaf : leaves.values()) styleBody(leaf);
+        previousButton.setTextColor(0xFFEEEEF2);
+        nextButton.setTextColor(0xFFEEEEF2);
     }
 
     private int effectiveThemeMode() {
